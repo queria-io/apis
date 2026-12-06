@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildModel, Unavailable } from "../src/source";
+import { buildModel, httpOptionsOf, Unavailable } from "../src/source";
 import { model } from "./model";
 
 describe("buildModel", () => {
@@ -17,5 +17,15 @@ describe("buildModel", () => {
   it("逆行列係数が欠けた表は読めないものとして止める", () => {
     expect(() => buildModel(model.sectors, [])).toThrow(Unavailable);
     expect(() => buildModel([], [])).toThrow(Unavailable);
+  });
+});
+
+describe("httpOptionsOf", () => {
+  it("サービスバインディングで読むときは名乗らず、公開の URL を読むときだけトークンで名乗る", () => {
+    const gateway = { fetch: async () => new Response("ok") } as unknown as Fetcher;
+    expect(httpOptionsOf(gateway, "qk_x").headers).toBeUndefined();
+    expect(httpOptionsOf(gateway, "qk_x").fetch).toBeTypeOf("function");
+    expect(httpOptionsOf(undefined, "qk_x").headers).toEqual({ Authorization: "Bearer qk_x" });
+    expect(httpOptionsOf(undefined, undefined).headers).toEqual({});
   });
 });

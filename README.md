@@ -29,6 +29,23 @@ curl -X POST "https://economic-impact.queria.io/v1/impact?key=$KEY" \
 - 全国の表なので、都道府県・市区町村の中だけの効果ではなく、国内全体の効果になります
 - 雇用者数の増加は返しません
 
+## セルフホスト
+
+自分の Cloudflare アカウントの Worker として、同じ API を動かせます。Node.js と pnpm を使います。
+
+```bash
+cd worker
+pnpm install
+npx wrangler login
+pnpm self-host
+```
+
+`https://economic-impact.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
+
+- 産業連関表は Queria が公開しているデータセット（`https://data.queria.io/datasets/queria/io_tables/`）から HTTP の Range で読みます。データのコピーもバケットも要りません。Queria の更新にそのまま追従します
+- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
+- API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
+
 ## 開発
 
 ```bash

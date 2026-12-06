@@ -174,6 +174,16 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
   return { version: versionName(v), tables: () => tables(null), model };
 };
 
+/**
+ * data.queria.io の読み方。本番は data-gateway へのサービスバインディング (entrypoint は Internal) で読み、名乗らない。
+ * セルフホストと手元はふつうの fetch で公開の URL を読み、Queria の API トークン (任意) があれば名乗って
+ * data.queria.io の上限をトークンごとにする
+ */
+export const httpOptionsOf = (gateway?: Fetcher, token?: string): HttpOptions =>
+  gateway
+    ? { fetch: (input, init) => gateway.fetch(input, init) }
+    : { headers: token ? { Authorization: `Bearer ${token}` } : {} };
+
 /** データセット (handle/name) の FDL のリポジトリの URL */
 export const datasetUrl = (dataset: string): string =>
   `https://data.queria.io/datasets/${dataset}/`;
