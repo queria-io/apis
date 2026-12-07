@@ -8,12 +8,14 @@ import { HTTPException } from "hono/http-exception";
 
 import { impact, ImpactError } from "./impact";
 import { checkKey, type KeyService } from "./keys";
-import { type Data, httpOptionsOf, loadData, type TableInfo, Unavailable } from "./source";
+import { type Data, dataOptionsOf, loadData, type TableInfo, Unavailable } from "./source";
 
 export type Env = {
   /** 産業連関表のデータセット (handle/name)。data.queria.io/datasets/<DATASET>/ から読む */
   DATASET: string;
-  /** Queria の API トークン (任意、secret)。DATA_GATEWAY が無いとき (セルフホスト) に名乗り、data.queria.io の上限をトークンごとにする */
+  /** データを写した自分の R2 バケット (セルフホスト)。datasets/<データセット>/ の下に置く。あれば data.queria.io を読まない */
+  DATA?: R2Bucket;
+  /** Queria の API トークン (任意、secret)。DATA も DATA_GATEWAY も無いときに名乗り、data.queria.io の上限をトークンごとにする */
   QUERIA_TOKEN?: string;
   /** data.queria.io (Queria の data-gateway)。無ければふつうの fetch で読む */
   DATA_GATEWAY?: Fetcher;
@@ -65,16 +67,13 @@ const sourceOf = (dataset: string, version: string, tables: readonly TableInfo[]
 /** データを読む。テストでは手元の値を渡す。waitUntil にはリクエストのあとも続ける処理を渡す */
 export type Load = (env: Env, waitUntil?: (p: Promise<unknown>) => void) => Promise<Data>;
 
-const fromQueria: Load = (
-  { DATASET: dataset, DATA_GATEWAY: gateway, QUERIA_TOKEN: token },
-  waitUntil,
-) =>
+const fromQueria: Load = (env, waitUntil) =>
   loadData(
-    dataset,
-    httpOptionsOf(gateway, token),
+    env.DATASET,
+    dataOptionsOf(env),
     cacheApiFooterCache(
       caches.default,
-      `https://fdl.invalid/footer/${encodeURIComponent(dataset)}/`,
+      `https://fdl.invalid/footer/${encodeURIComponent(env.DATASET)}/`,
     ),
     waitUntil,
   );

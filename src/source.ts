@@ -5,6 +5,7 @@ import {
   type FooterCache,
   type HttpOptions,
   httpStore,
+  r2Store,
   openParquet,
   openRef,
   type ParquetFile,
@@ -175,22 +176,33 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
 };
 
 /**
- * data.queria.io の読み方。本番は data-gateway へのサービスバインディング (entrypoint は Internal) で読み、名乗らない。
- * セルフホストと手元はふつうの fetch で公開の URL を読み、Queria の API トークン (任意) があれば名乗って
- * data.queria.io の上限をトークンごとにする
+ * データセットの読み方。本番は data-gateway へのサービスバインディング (entrypoint は Internal) で読み、名乗らない。
+ * 手元 (pnpm dev) はふつうの fetch で公開の URL (data.queria.io) を読む。
+ * セルフホストは、写してある自分の R2 バケット (bucket、datasets/<dataset>/ の下) を読み、data.queria.io は読まない
  */
-export const httpOptionsOf = (gateway?: Fetcher, token?: string): HttpOptions =>
-  gateway
+export type DataOptions = HttpOptions & { bucket?: R2Bucket };
+
+export const dataOptionsOf = (env: {
+  DATA?: R2Bucket;
+  DATA_GATEWAY?: Fetcher;
+  QUERIA_TOKEN?: string;
+}): DataOptions => {
+  const { DATA: bucket, DATA_GATEWAY: gateway, QUERIA_TOKEN: token } = env;
+  if (bucket) return { bucket };
+  return gateway
     ? { fetch: (input, init) => gateway.fetch(input, init) }
     : { headers: token ? { Authorization: `Bearer ${token}` } : {} };
+};
 
 /** データセット (handle/name) の FDL のリポジトリの URL */
 export const datasetUrl = (dataset: string): string =>
   `https://data.queria.io/datasets/${dataset}/`;
 
-/** data.queria.io のデータセットの読み口。読みの失敗は Unavailable にする */
-export const datasetStore = (dataset: string, http: HttpOptions): Store => {
-  const store = httpStore(datasetUrl(dataset), http);
+/** データセットの読み口 (bucket があればその datasets/<dataset>/ の下、無ければ data.queria.io)。読みの失敗は Unavailable にする */
+export const datasetStore = (dataset: string, { bucket, ...http }: DataOptions): Store => {
+  const store = bucket
+    ? r2Store(bucket, `datasets/${dataset}/`)
+    : httpStore(datasetUrl(dataset), http);
   const unavailable = (e: unknown): never => {
     throw new Unavailable("データを読めません", { cause: e });
   };
@@ -209,7 +221,7 @@ const mains = new Map<string, { store: Store; main: Ref; last?: { id: string; da
  */
 export const loadData = async (
   dataset: string,
-  http: HttpOptions,
+  http: DataOptions,
   cache: FooterCache,
   waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<Data> => {

@@ -31,19 +31,35 @@ curl -X POST "https://economic-impact.queria.io/v1/impact?key=$KEY" \
 
 ## セルフホスト
 
-自分の Cloudflare アカウントの Worker として、同じ API を動かせます。Node.js と pnpm を使います。
+自分の Cloudflare アカウントの Worker として、同じ API を動かせます。産業連関表は自分の R2 バケットに写して読みます。写すのは更新のときだけで、API を呼ぶたびに data.queria.io を読むことはありません。Node.js・pnpm・[uv](https://docs.astral.sh/uv/) を使います。
 
 ```bash
 cd worker
 pnpm install
 npx wrangler login
+npx wrangler r2 bucket create io-tables-data
+```
+
+R2 の [API トークン](https://developers.cloudflare.com/r2/api/tokens/)（S3 互換）を作り、環境変数に入れます。
+
+```bash
+export AWS_ENDPOINT_URL=https://<アカウント ID>.r2.cloudflarestorage.com
+export AWS_ACCESS_KEY_ID=…
+export AWS_SECRET_ACCESS_KEY=…
+```
+
+表を写して、デプロイします。
+
+```bash
+pnpm mirror
 pnpm self-host
 ```
 
 `https://economic-impact.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
 
-- 産業連関表は Queria が公開しているデータセット（`https://data.queria.io/datasets/queria/io_tables/`）から HTTP の Range で読みます。データのコピーもバケットも要りません。Queria の更新にそのまま追従します
-- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
+- `pnpm mirror` は [`fdl mirror`](https://fdl.queria.io/reference/cli#fdl-mirror) で、`https://data.queria.io/datasets/queria/io_tables/` の今のバージョンを `s3://io-tables-data/datasets/queria/io_tables/` に写します。data.queria.io への要求は 1 分に 200 回までに間引くので、トークンなしの上限（IP アドレスごとに 1 分 300 回）の中で写せます。バケット名を変えるときは `R2_BUCKET` に入れ、`wrangler.self-host.jsonc` の `bucket_name` も合わせます
+- Queria の表は更新されます。追従するのは必要なときだけで構いません。追従するときは `pnpm mirror` をもう一度実行します。写してあるファイルは飛ばすので、新しいファイルだけが写ります。`pnpm mirror --prune` で、今のバージョンが使わない古いファイルをバケットから消せます
+- データの更新を引き受ける代わりに、API の呼び出しに Queria への依存も料金もありません
 - API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
 
 ## 開発
@@ -53,7 +69,7 @@ pnpm install
 pnpm test        # vitest
 pnpm typecheck
 pnpm check       # oxlint + oxfmt --check
-pnpm dev         # data.queria.io の公開のデータを読む
+pnpm dev         # data.queria.io の公開のデータを読む（worker/wrangler.dev.jsonc）
 ```
 
 データは data.queria.io の `datasets/queria/io_tables/` から、FDL の `refs/heads/main` が指すバージョンの Parquet を HTTP の Range で読みます（`src/source.ts`）。
