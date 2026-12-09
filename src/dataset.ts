@@ -4,8 +4,10 @@
 import {
   type HttpOptions,
   httpStore,
+  open as openVersion,
   openRef,
   r2Store,
+  type Ref,
   type Store,
   type Version,
 } from "@queria-io/fdl-js";
@@ -101,19 +103,49 @@ export const versionName = (name: string, v: Version): string =>
   `${name}-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
 
 /**
- * Follows refs/heads/main. Answers with the version it knows and re-reads refs in waitUntil, so a Sync
- * that moves main is picked up without a deploy. If re-reading fails, the known version stays.
+ * Follows a ref of the dataset, refs/heads/main unless `rev` says otherwise. Answers with the version it
+ * knows and re-reads the ref in waitUntil, so a Sync that moves the ref is picked up without a deploy.
+ * If re-reading fails, the known version stays.
+ *
+ * `rev` pins the data: a full ref ("refs/tags/2026-12") is followed like main, anything else (a version ID)
+ * is read once and never changes. Pin a version while a dataset's tables or columns are renamed, so the
+ * Worker keeps reading the old shape until the version that reads the new one is deployed.
  * `open` derives what the API keeps per version (open tables, file lists); it runs once per version
  */
-export const followMain = <T>(store: Store, open: (v: Version) => T) => {
-  const main = openRef(store, "refs/heads/main");
+export const followMain = <T>(
+  store: Store,
+  open: (v: Version) => T,
+  rev: string = "refs/heads/main",
+) => {
+  const ref = rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
   let last: { id: string; value: T } | undefined;
   return async (
     waitUntil?: (p: Promise<unknown>) => void,
   ): Promise<{ version: Version; value: T }> => {
-    const version = await main.current();
-    waitUntil?.(main.refresh().catch(console.error));
-    if (last?.id !== version.record.id) last = { id: version.record.id, value: open(version) };
-    return { version, value: last.value };
+    const version = await ref.current();
+    waitUntil?.(ref.refresh().catch(console.error));
+    const kept =
+      last?.id === version.record.id ? last : { id: version.record.id, value: open(version) };
+    last = kept;
+    return { version, value: kept.value };
   };
 };
+
+/** A version read once by its ID. Refreshing does nothing. A failed read is tried again on the next call */
+const pinned = (store: Store, id: string): Pick<Ref, "current" | "refresh"> => {
+  let read: Promise<Version> | undefined;
+  return {
+    current: () => {
+      read ??= openVersion(store, id).catch((e: unknown) => {
+        read = undefined;
+        throw e;
+      });
+      return read;
+    },
+    refresh: async () => {},
+  };
+};
+
+/** The version to read, from the API's DATA_VERSION setting. Unset follows refs/heads/main */
+export const revOf = (env: { DATA_VERSION?: string }): string =>
+  env.DATA_VERSION || "refs/heads/main";
