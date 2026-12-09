@@ -10,6 +10,8 @@ export type KeyCheck = {
   key: string | null;
   place: KeyPlace | null;
   origin: string | null;
+  /** Referer. The caller's site when Origin is absent (img loads) */
+  referer: string | null;
   ip: string | null;
   /** Units to count. Batch endpoints pass the number of rows. 1 if absent */
   units?: number;
@@ -65,6 +67,7 @@ export const checkKey = async (
     key: found?.key ?? null,
     place: found?.place ?? null,
     origin: request.headers.get("origin"),
+    referer: request.headers.get("referer"),
     ip: request.headers.get("cf-connecting-ip"),
     ...count,
   });
