@@ -1,6 +1,6 @@
 // データの置き場。Queria の io_tables データセット (FDL のリポジトリ) の refs/heads/main が指すバージョンの
 // Parquet を、data.queria.io から HTTP の Range で読む。Sync で main が進めば、デプロイなしで読む先が切り替わる。
-// leontief_inverse と sector_multipliers は表 ID の順に並べてあり、行グループの最小・最大で 1 つの表の行だけを読む
+// leontief_inverse_coefficients と multipliers_by_sector は表 ID の順に並べてあり、行グループの最小・最大で 1 つの表の行だけを読む
 import {
   type FooterCache,
   type HttpOptions,
@@ -22,8 +22,8 @@ import type { Model, Sector } from "./impact";
 /** 読む表。FDL では右の名前 (スキーマ.表) で引く */
 export const TABLES = {
   tables: "japan.tables",
-  multipliers: "japan.sector_multipliers",
-  inverse: "japan.leontief_inverse",
+  multipliers: "japan.multipliers_by_sector",
+  inverse: "japan.leontief_inverse_coefficients",
 } as const;
 
 /** 表の一覧の 1 行 (japan.tables のうち、逆行列係数のある表) */
@@ -95,7 +95,7 @@ export const toTableInfo = (r: Record<string, unknown>): TableInfo => ({
   source_url: (r.source_url as string | null) ?? null,
 });
 
-/** sector_multipliers の行。雇用者所得率と民間消費支出の構成比は、列を足す前のバージョンでは無い */
+/** multipliers_by_sector の行。雇用者所得率と民間消費支出の構成比は、列を足す前のバージョンでは無い */
 export const toSector = (r: Record<string, unknown>): Sector => ({
   code: String(r.code),
   name: String(r.name),
@@ -139,7 +139,7 @@ export const openData = (store: Store, v: Version, cache?: FooterCache): Data =>
   });
   const where = async (table: string, tableId: string) =>
     (await Promise.all((await files(table)).map((f) => readWhere(f, "table_id", tableId)))).flat();
-  // 係数を計算した表 (sector_multipliers に行のある表) だけを返す。行と列の国内生産額が合わない表は
+  // 係数を計算した表 (multipliers_by_sector に行のある表) だけを返す。行と列の国内生産額が合わない表は
   // japan.tables にあっても係数が無い (pipelines/derive.py)
   const tables = once(async (): Promise<TableInfo[]> => {
     const [rows, computed] = await Promise.all([
