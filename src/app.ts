@@ -14,7 +14,9 @@ export const SourceSchema = z
   .object({
     dataset: z.string().openapi({ example: "queria/places" }),
     version: z.string().openapi({ description: "Version of the data the answer used" }),
-    attribution: z.string().openapi({ description: "Show this with the results when you publish them" }),
+    attribution: z
+      .string()
+      .openapi({ description: "Show this with the results when you publish them" }),
   })
   .openapi("Source");
 
@@ -51,7 +53,10 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(api: string) =
     return fail("internal", err instanceof Unavailable ? "Cannot read the data" : "Server error");
   });
   app.notFound(() => fail("not_found", "No such endpoint"));
-  app.use("*", cors({ origin: "*", allowMethods: ["GET", "POST"], exposeHeaders: ["Retry-After"] }));
+  app.use(
+    "*",
+    cors({ origin: "*", allowMethods: ["GET", "POST"], exposeHeaders: ["Retry-After"] }),
+  );
   app.use("/v1/*", async (c, next) => {
     if (c.req.method === "OPTIONS") return next();
     const checked = await checkKey(c.env.KEYS, api, c.req.raw);

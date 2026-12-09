@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { apiApp, ApiError, decodeCursor, encodeCursor, type KeyService, keyOf, Unavailable } from "../src";
+import {
+  apiApp,
+  ApiError,
+  decodeCursor,
+  encodeCursor,
+  type KeyService,
+  keyOf,
+  Unavailable,
+} from "../src";
 
-const keys = (result: Awaited<ReturnType<KeyService["check"]>>, seen: unknown[] = []): KeyService => ({
+const keys = (
+  result: Awaited<ReturnType<KeyService["check"]>>,
+  seen: unknown[] = [],
+): KeyService => ({
   check: async (input) => {
     seen.push(input);
     return result;
@@ -18,8 +29,7 @@ const appWith = (service?: KeyService) => {
   app.get("/v1/down", () => {
     throw new Unavailable("x");
   });
-  return (path: string, init?: RequestInit) =>
-    app.request(path, init, { KEYS: service });
+  return (path: string, init?: RequestInit) => app.request(path, init, { KEYS: service });
 };
 
 describe("keyOf", () => {
@@ -53,7 +63,9 @@ describe("apiApp", () => {
     expect((await call("/v1/own")).status).toBe(409);
     const down = await call("/v1/down");
     expect(down.status).toBe(500);
-    expect(await down.json()).toEqual({ error: { code: "internal", message: "Cannot read the data" } });
+    expect(await down.json()).toEqual({
+      error: { code: "internal", message: "Cannot read the data" },
+    });
     expect((await call("/v1/none")).status).toBe(404);
   });
 });
@@ -62,7 +74,10 @@ describe("cursor", () => {
   const isPage = (v: unknown): v is { offset: number } =>
     typeof v === "object" && v !== null && typeof (v as { offset: unknown }).offset === "number";
   it("reads back what it wrote", () => {
-    expect(decodeCursor(encodeCursor({ offset: 20, q: "東京" }), isPage)).toEqual({ offset: 20, q: "東京" });
+    expect(decodeCursor(encodeCursor({ offset: 20, q: "東京" }), isPage)).toEqual({
+      offset: 20,
+      q: "東京",
+    });
   });
   it("refuses a cursor it did not write", () => {
     expect(() => decodeCursor("not-json", isPage)).toThrow(ApiError);

@@ -1,7 +1,14 @@
 // Reading a Queria dataset (an FDL repository) by name. Workers never read R2 with the dataset's storage key:
 // in production they read data.queria.io through the data-gateway service binding (entrypoint Internal),
 // in pnpm dev the public URL, and when self-hosted a copy in their own R2 bucket under datasets/<dataset>/.
-import { type HttpOptions, httpStore, openRef, r2Store, type Store, type Version } from "@queria-io/fdl-js";
+import {
+  type HttpOptions,
+  httpStore,
+  openRef,
+  r2Store,
+  type Store,
+  type Version,
+} from "@queria-io/fdl-js";
 
 import { Unavailable } from "./errors";
 
@@ -24,7 +31,8 @@ export const dataOriginOf = ({ DATA, DATA_GATEWAY, QUERIA_TOKEN }: DataEnv): Dat
       ? { fetch: (input, init) => DATA_GATEWAY.fetch(input, init) }
       : { headers: QUERIA_TOKEN ? { Authorization: `Bearer ${QUERIA_TOKEN}` } : {} };
 
-export const datasetUrl = (dataset: string): string => `https://data.queria.io/datasets/${dataset}/`;
+export const datasetUrl = (dataset: string): string =>
+  `https://data.queria.io/datasets/${dataset}/`;
 
 /** The dataset's store. Read failures become Unavailable, so they are answered as `internal` */
 export const datasetStore = (dataset: string, origin: DataOrigin): Store => {
@@ -52,8 +60,13 @@ export const immutable = (key: string): boolean =>
  * Keeps immutable objects in the colo's Cache API, so cold isolates do not fetch them again.
  * Kept for one day, the same as data.queria.io, because whether they may be read (frozen, made private) can change
  */
-export const cachedStore = (store: Store, cache: Pick<Cache, "match" | "put">, base: string): Store => {
-  const url = (kind: string, key: string, suffix = "") => `${base}${kind}/${encodeURI(key)}${suffix}`;
+export const cachedStore = (
+  store: Store,
+  cache: Pick<Cache, "match" | "put">,
+  base: string,
+): Store => {
+  const url = (kind: string, key: string, suffix = "") =>
+    `${base}${kind}/${encodeURI(key)}${suffix}`;
   const match = (at: string) => cache.match(at).catch(() => undefined);
   const put = (at: string, body: string | ArrayBuffer) =>
     cache
@@ -95,7 +108,9 @@ export const versionName = (name: string, v: Version): string =>
 export const followMain = <T>(store: Store, open: (v: Version) => T) => {
   const main = openRef(store, "refs/heads/main");
   let last: { id: string; value: T } | undefined;
-  return async (waitUntil?: (p: Promise<unknown>) => void): Promise<{ version: Version; value: T }> => {
+  return async (
+    waitUntil?: (p: Promise<unknown>) => void,
+  ): Promise<{ version: Version; value: T }> => {
     const version = await main.current();
     waitUntil?.(main.refresh().catch(console.error));
     if (last?.id !== version.record.id) last = { id: version.record.id, value: open(version) };

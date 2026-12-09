@@ -11,15 +11,28 @@ export type KeyCheck = {
   place: KeyPlace | null;
   origin: string | null;
   ip: string | null;
+  /** Units to count. Batch endpoints pass the number of rows. 1 if absent */
+  units?: number;
+  /** autocomplete session. Calls in one session count once a month */
+  session?: string | null;
 };
 
 export type KeyCheckResult =
-  | { ok: true; tier: string }
+  | { ok: true; tier: string; usedRatio?: number | null }
   | {
       ok: false;
       status: 400 | 401 | 403 | 429;
-      code: "invalid_request" | "invalid_key" | "origin_not_allowed" | "key_suspended" | "rate_limited";
+      code:
+        | "invalid_request"
+        | "invalid_key"
+        | "key_expired"
+        | "origin_not_allowed"
+        | "api_not_allowed"
+        | "key_suspended"
+        | "rate_limited"
+        | "quota_exceeded";
       message: string;
+      /** Seconds until the next call is accepted, for Retry-After */
       retryAfter?: number;
     };
 
@@ -43,6 +56,7 @@ export const checkKey = async (
   keys: KeyService | undefined,
   api: string,
   request: Request,
+  count: Pick<KeyCheck, "units" | "session"> = {},
 ): Promise<KeyCheckResult> => {
   if (!keys) return { ok: true, tier: "unchecked" };
   const found = keyOf(request);
@@ -52,6 +66,7 @@ export const checkKey = async (
     place: found?.place ?? null,
     origin: request.headers.get("origin"),
     ip: request.headers.get("cf-connecting-ip"),
+    ...count,
   });
 };
 

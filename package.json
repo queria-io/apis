@@ -3,11 +3,21 @@
   "version": "0.0.0-semantic-release",
   "description": "Shared parts of Queria's API Workers: key checks, the error shape, CORS, cursors and reading datasets from data.queria.io",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/queria-io/api-kit.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/queria-io/api-kit.git"
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
   "type": "module",
-  "files": ["dist", "src", "!src/**/*.test.ts"],
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -15,12 +25,6 @@
     "typecheck": "tsc --noEmit",
     "check": "oxlint && oxfmt --check .",
     "fix": "oxlint --fix && oxfmt ."
-  },
-  "peerDependencies": {
-    "@hono/zod-openapi": "^1.6.3",
-    "@queria-io/fdl-js": "^0.22.1",
-    "hono": "^4.13.14",
-    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261014.1",
@@ -31,6 +35,12 @@
     "oxlint": "^1.76.0",
     "typescript": "^5.7.4",
     "vitest": "^4.1.0",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@queria-io/fdl-js": "^0.22.1",
+    "hono": "^4.13.14",
     "zod": "^4.6.7"
   },
   "packageManager": "pnpm@10.17.1"
