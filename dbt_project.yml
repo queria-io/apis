@@ -44,6 +44,10 @@ models:
         # 入力が local_government_code の順なので、1 スレッドなら市区町村ごとのファイルも 1 つずつ書き終わる
         # pre-hook の threads = 1 は SELECT 全体に効く。重い表 (parcels・towns・index_area・index_number・reverse_parcels) は
         # 計算を <表>_rows (reverse_parcels は reverse_parcel_areas) で並列に行い、ここでは並べ替えて書くだけにする
+        #
+        # 分けるテーブルは、モデルの config() で incremental_strategy='replace_partitions' にし、前の版と分割ごとに
+        # 中身を比べて変わった分割だけを入れ直す (shared/macros/replace_partitions.sql)。全部を書き直すと約 1,900 個の
+        # ファイルがすべて新しくなり、data.queria.io の保存の確認が 120 秒を超えて push が落ちる
         parcels: &by_city
           +partitioned_by: local_government_code
           +pre-hook:
