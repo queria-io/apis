@@ -1,0 +1,45 @@
+name: Apply (geocoder)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apis/geocoder/**"
+      - "!apis/geocoder/worker/**" # Worker の変更ではデータを作り直さない
+      - "!apis/geocoder/integrations/**" # 呼び出し例の変更ではデータを作り直さない
+      - "!apis/geocoder/coverage/**" # 照合範囲のデータセットの変更ではジオコーダーのデータを作り直さない
+      - "!apis/geocoder/.github/**"
+  schedule:
+    - cron: "0 19 2 * *" # address_br の Sync（0 19 1 * *）の翌日に、その更新を受けて作り直す
+  workflow_dispatch:
+    inputs:
+      push_version:
+        # Apply が fdl push で落ちたとき、ログの ::error:: に出るバージョン ID を渡すと、
+        # ビルドせずに apply をそのバージョンへ進めて main に入れる (dataset-shared の README「保存だけやり直す」)
+        description: ビルドせずに apply を進めるバージョン ID (fdl push が落ちたときのログに出る)
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: geocoder-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Queria への書き込みは GitHub Actions の OIDC で 1 時間のトークンを取って行う
+    permissions:
+      contents: read
+      id-token: write
+    uses: queria-io/dataset-shared/.github/workflows/sync.yml@main
+    with:
+      working_directory: apis/geocoder
+      # parcel の作成で DuckDB の一時ファイルが 11GB を超え、ランナーのディスクが足りなくなる
+      free_disk: true
+      timeout_minutes: 240
+      # main への push では、コードが変わったモデルとそれを読むモデルだけを作り直す。
+      # 上流の版は apis/geocoder/scripts/pin-upstream.sh で固定しているので、変えていない表は前のビルドのまま正しい
+      changed_only: true
+      push_version: ${{ inputs.push_version }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
