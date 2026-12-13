@@ -249,6 +249,9 @@ importers:
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.4(hono@4.13.26)(zod@4.6.7)
+      '@queria-io/api-kit':
+        specifier: workspace:*
+        version: link:../../../packages/api-kit
       '@queria-io/fdl':
         specifier: ^0.22.1
         version: 0.22.1
@@ -443,7 +446,7 @@ importers:
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.4(hono@4.13.26)(zod@4.6.7)
-      '@queria-io/fdl-js':
+      '@queria-io/fdl':
         specifier: ^0.22.1
         version: 0.22.1
       hono:

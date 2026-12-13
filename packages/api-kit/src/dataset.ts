@@ -10,7 +10,7 @@ import {
   type Ref,
   type Store,
   type Version,
-} from "@queria-io/fdl-js";
+} from "@queria-io/fdl";
 
 import { Unavailable } from "./errors";
 
@@ -58,9 +58,17 @@ export const immutable = (key: string): boolean =>
   key.startsWith("assets/") ||
   (key.startsWith("versions/") && !key.endsWith("/expired.json"));
 
+/** How long immutable objects stay in the colo: one day, as on data.queria.io (freezing or making a dataset private reaches readers within it) */
+const IMMUTABLE_TTL = 86_400;
+/** How long objects that change (refs, fdl.json, expired.json) stay: a moved ref is read at most this late */
+const MUTABLE_TTL = 60;
+/** Marks a kept answer that the object does not exist (expired.json usually does not) */
+const MISSING = "x-fdl-missing";
+
 /**
- * Keeps immutable objects in the colo's Cache API, so cold isolates do not fetch them again.
- * Kept for one day, the same as data.queria.io, because whether they may be read (frozen, made private) can change
+ * Keeps what the store reads in the colo's Cache API, so cold isolates do not fetch it again.
+ * Immutable objects stay a day; objects that change, and the fact that one is missing, stay 60 seconds.
+ * The cache only saves reads: a failed match reads the store, a failed put is ignored. Sizes are not kept
  */
 export const cachedStore = (
   store: Store,
@@ -70,19 +78,28 @@ export const cachedStore = (
   const url = (kind: string, key: string, suffix = "") =>
     `${base}${kind}/${encodeURI(key)}${suffix}`;
   const match = (at: string) => cache.match(at).catch(() => undefined);
-  const put = (at: string, body: string | ArrayBuffer) =>
+  const put = (at: string, ttl: number, body: string | ArrayBuffer | null) =>
     cache
-      .put(at, new Response(body, { headers: { "cache-control": "public, max-age=86400" } }))
+      .put(
+        at,
+        new Response(body ?? "", {
+          headers: {
+            "cache-control": `public, max-age=${ttl}`,
+            ...(body === null ? { [MISSING]: "1" } : {}),
+          },
+        }),
+      )
       .catch(() => {});
   return {
     text: async (key) => {
-      if (!immutable(key)) return store.text(key);
       const at = url("text", key);
       const hit = await match(at);
-      if (hit) return hit.text();
+      if (hit) return hit.headers.has(MISSING) ? null : hit.text();
       const text = await store.text(key);
-      // A missing object is not kept, or it would read as "" next time
-      if (text !== null) await put(at, text);
+      // A missing immutable object is not written yet or a wrong key: do not keep it, read again next time
+      if (immutable(key)) {
+        if (text !== null) await put(at, IMMUTABLE_TTL, text);
+      } else await put(at, MUTABLE_TTL, text);
       return text;
     },
     size: (key) => store.size(key),
@@ -92,7 +109,7 @@ export const cachedStore = (
       const hit = await match(at);
       if (hit) return hit.arrayBuffer();
       const bytes = await store.range(key, offset, length);
-      await put(at, bytes);
+      await put(at, IMMUTABLE_TTL, bytes);
       return bytes;
     },
   };
