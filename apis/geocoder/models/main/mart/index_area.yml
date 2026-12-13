@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: index_area
+    access: public
+    columns:
+      - name: area_id
+        data_type: bigint
+      - name: local_government_code
+        data_type: varchar
+      - name: street_address_id
+        data_type: varchar
+      - name: name
+        data_type: varchar
+      - name: numbering_name
+        data_type: varchar
+      - name: has_own_point
+        data_type: boolean
+      - name: longitude
+        data_type: double
+      - name: latitude
+        data_type: double
+      - name: prefecture_code
+        data_type: varchar
