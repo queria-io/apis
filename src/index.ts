@@ -20,7 +20,7 @@ export type Env = PointEnv & {
   US_FILINGS_SOURCE: string;
   /** API キーの照合と回数の上限 (src/keys.ts)。無ければ照合しない (セルフホスト・手元) */
   KEYS?: KeyService;
-  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、wrangler.self-host.jsonc) */
+  /** 境界タイルを R2 の BOUNDARIES でなくこの URL から読む (セルフホストと手元の開発、cloudflare.config.ts) */
   ASSETS_URL?: string;
 };
 
