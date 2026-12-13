@@ -38,15 +38,21 @@ API キーは `key` のクエリか `Authorization: Bearer` で渡します。�
 
 ```bash
 pnpm install
-npx wrangler login
+pnpm exec cf auth login
 pnpm self-host
 ```
 
-`https://subsidy-search.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`wrangler.self-host.jsonc`](wrangler.self-host.jsonc) にあります。
+`https://subsidy-search.<アカウントのサブドメイン>.workers.dev` で API が動きます。設定は [`cloudflare.config.ts`](cloudflare.config.ts) の `self-host` にあります。
 
 - 補助金の募集回は Queria が公開しているデータセット（`https://data.queria.io/datasets/queria/jgrants/`）から HTTP の Range で読みます。データのコピーもバケットも要りません。Queria の毎日の更新にそのまま追従します
-- 法人番号（`corporate_number`）で引くには、同じアカウントに [Queria のプロファイル API](https://github.com/queria-io/profile) を `profile` の名前でセルフホストし、`wrangler.self-host.jsonc` の `services` のコメントを外してデプロイし直します。設定しないときは、`corporate_number` を渡すと 400 を返します。所在地・業種・従業員数を渡す呼び出しはそのまま使えます
-- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます（`npx wrangler secret put QUERIA_TOKEN -c wrangler.self-host.jsonc`）。上限がトークンごとに 1 分 3,000 回になります
+- 法人番号（`corporate_number`）で引くには、同じアカウントに [Queria のプロファイル API](https://github.com/queria-io/profile) を `profile` の名前でセルフホストし、`cloudflare.config.ts` の `self-host` にある `PROFILE` のコメントを外してデプロイし直します。設定しないときは、`corporate_number` を渡すと 400 を返します。所在地・業種・従業員数を渡す呼び出しはそのまま使えます
+- data.queria.io の上限は IP アドレスごとに 1 分 300 回のデータファイルの読みです。足りないときは、Queria の API トークン（`qk_`）を secret の `QUERIA_TOKEN` に入れます。上限がトークンごとに 1 分 3,000 回になります。`read -rs` でトークンを入力すると、シェルの履歴に残りません
+
+  ```bash
+  read -rs QUERIA_TOKEN
+  pnpm exec cf workers secrets update QUERIA_TOKEN --worker subsidy-search --mode self-host --type secret_text --text "$QUERIA_TOKEN"
+  unset QUERIA_TOKEN
+  ```
 - API キーの照合と回数の上限は付けていません。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかけます
 
 ## 開発
