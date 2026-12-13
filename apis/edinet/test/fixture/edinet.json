@@ -1,0 +1,17 @@
+{
+  "version": "edinet-20261213-fixture",
+  "tables": {
+    "filings.companies": ["filings/companies/a.parquet"],
+    "filings.industry_benchmarks": ["filings/industry_benchmarks/a.parquet"],
+    "filings.company_financials": ["filings/company_financials/a.parquet"],
+    "filings.company_financials_semiannual": ["filings/company_financials_semiannual/a.parquet"],
+    "filings.company_metrics": ["filings/company_metrics/a.parquet"],
+    "filings.company_segments": ["filings/company_segments/a.parquet"],
+    "filings.company_sga_expenses": ["filings/company_sga_expenses/a.parquet"],
+    "filings.company_major_shareholders": ["filings/company_major_shareholders/a.parquet"],
+    "filings.company_cross_shareholdings": ["filings/company_cross_shareholdings/a.parquet"],
+    "filings.company_facilities": ["filings/company_facilities/a.parquet"],
+    "filings.company_main_customers": ["filings/company_main_customers/a.parquet"],
+    "filings.company_financial_checks": ["filings/company_financial_checks/a.parquet"]
+  }
+}
