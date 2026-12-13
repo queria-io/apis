@@ -50,6 +50,8 @@ import {
   ErrEmptyAddress,
   ErrNoCodeTables,
   geocode,
+  openBatch,
+  type Batch,
   nearby,
   parcelNear,
   type ForwardEnv,
@@ -927,12 +929,13 @@ const smallAreaOf = async (env: Env, r: MatchedResult) =>
 /** 1 つの住所を当てて、頼まれた項目のための値も引く */
 const answer = async (
   env: Env,
+  batch: () => Promise<Batch>,
   address: string,
   limit: number,
   groups: ReadonlySet<Include>,
   area?: string,
 ) => {
-  const { results, postalCode, english } = await geocode(env, address, limit, area);
+  const { results, postalCode, english } = await geocode(batch, address, limit, area);
   const extras = await Promise.all(
     results.map(async (r): Promise<Extras> => ({
       postal_code: groups.has("codes") ? await postalCode(r) : null,
@@ -998,12 +1001,13 @@ type Answered = Awaited<ReturnType<typeof answer>>;
  */
 const forwardOne = async (
   env: Env,
+  batch: () => Promise<Batch>,
   address: string,
   limit: number,
   groups: ReadonlySet<Include>,
   area: string | undefined,
 ): Promise<Answered | null> => {
-  const r = await tryCatchAsync(() => answer(env, address, limit, groups, area));
+  const r = await tryCatchAsync(() => answer(env, batch, address, limit, groups, area));
   if (r.ok) return r.value;
   if (r.error instanceof ErrEmptyAddress || r.error instanceof ErrAddressTooLong) return null;
   throw r.error;
@@ -1020,10 +1024,12 @@ const forwardItems = async (
   if (groups === null) return { error: `include に使えるのは ${INCLUDES.join(",")} です` } as const;
   const area = areaOf(options.prefecture_code, options.city_code);
   const limit = options.limit ?? 1;
-  // 1 件ずつ照合する。同じ市区町村の住所が続けば、読んだ表を使い回せる
+  // 1 件ずつ照合する。読み口は一括で 1 つにし、同じ市区町村の行は一括の中で 1 回だけ読む
   const answered = await tryCatchAsync(async () => {
+    let opened: Promise<Batch> | undefined;
+    const batch = () => (opened ??= openBatch(c.env));
     const out: (Answered | null)[] = [];
-    for (const a of addresses) out.push(await forwardOne(c.env, a, limit, groups, area));
+    for (const a of addresses) out.push(await forwardOne(c.env, batch, a, limit, groups, area));
     return { pairs: out, version: await dataVersion(c.env) };
   });
   if (!answered.ok) return { failed: answered.error } as const;
