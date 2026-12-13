@@ -59,6 +59,9 @@ importers:
 
   apis/company-resolver/worker:
     dependencies:
+      '@queria-io/api-kit':
+        specifier: workspace:*
+        version: link:../../../packages/api-kit
       '@queria-io/fdl':
         specifier: ^0.22.1
         version: 0.22.1
