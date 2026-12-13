@@ -12,7 +12,7 @@ Queria の API と、API の Worker が共有する部品をまとめたリポ�
 | [apis/deflator](apis/deflator) | 物価指数で年や月をまたいだ金額を換算する API |
 | [apis/company-resolver](apis/company-resolver) | 企業名・住所・電話番号から法人番号を照合する API |
 | [apis/profile](apis/profile) | 地域・法人・地点のよく使う指標を返す API |
-| [apis/subsidy-search](apis/subsidy-search) | 法人の条件から対象になりうる補助金を返す API |
+| [apis/subsidies](apis/subsidies) | 法人の条件から対象になりうる補助金を返す API |
 | [packages/api-kit](packages/api-kit) | API の Worker が共有する部品（キーの確認、エラーの形、CORS、カーソル、data.queria.io からのデータセットの読み込み） |
 
 各 API の動かし方・テスト・デプロイは、それぞれのディレクトリの README にあります。
