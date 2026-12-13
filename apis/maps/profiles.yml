@@ -1,0 +1,40 @@
+maps:
+  target: default
+  outputs:
+    default:
+      type: duckdb
+      path: ":memory:"
+      database: maps
+      schema: main
+      threads: 1
+      extensions:
+        - httpfs
+        - ducklake
+        - sqlite
+      # The name the build uses when reading public storage. shared/scripts/build-fdl.sh
+      # passes it as queria-build. Without it, the build shows up as a user in the
+      # data.queria.io usage statistics.
+      # Use config_options: rather than settings: — custom_user_agent can only be set
+      # when the connection opens, and SET cannot change it
+      config_options:
+        custom_user_agent: "{{ env_var('QUERIA_USER_AGENT', '') }}"
+      # When an incremental model reads the published data files, attach the repository token.
+      # Private datasets return 404 without the token (shared/scripts/fdl_read.py)
+      module_paths:
+        - shared/scripts
+      plugins:
+        - module: fdl_read
+      # Write to the catalog (SQLite) of the workspace made by fdl clone. New data files are
+      # written to FDL_DATA_PATH (a local folder when extracted from data.queria.io),
+      # and fdl commit uploads them (shared/scripts/build-fdl.sh)
+      attach:
+        - path: "ducklake:{{ env_var('FDL_WORKING') }}"
+          alias: maps
+          is_ducklake: true
+          options:
+            DATA_PATH: "{{ env_var('FDL_DATA_PATH') }}"
+            OVERRIDE_DATA_PATH: true
+            META_TYPE: "'sqlite'"
+            # By default small tables fit inside the catalog and no parquet file is
+            # generated. fdl commit rejects inlined rows, so always flush them out
+            DATA_INLINING_ROW_LIMIT: 0

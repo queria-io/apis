@@ -1,0 +1,557 @@
+import { createExecutionContext } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import worker, { makeHandler } from "../src/index";
+import { NotFoundError } from "@queria-io/fdl";
+
+// Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
+// Tiles have content at only two places: 0/0/0 and 1/1/0 (which includes Japan)
+import fixture from "./fixture.pmtiles";
+
+const BASE = "https://assets.queria.io/basemap/tiles";
+
+beforeAll(async () => {
+  await env.BUCKET.put("basemap/japan-test.pmtiles", fixture);
+  await env.BUCKET.put("boundaries/boundaries-test.pmtiles", fixture);
+});
+
+describe("Boundary tiles", () => {
+  it("returns from the boundaries/ archive", async () => {
+    const response = await exports.default.fetch(
+      "https://assets.queria.io/boundaries/tiles/boundaries-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(200);
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("does not read other storage", async () => {
+    await env.BUCKET.put("duckdb-wasm/japan-test.pmtiles", fixture);
+    const response = await exports.default.fetch(
+      "https://assets.queria.io/duckdb-wasm/tiles/japan-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("Tiles", () => {
+  it("returns an existing tile decompressed", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(bytes.byteLength).toBeGreaterThan(0);
+    // maplibre cannot read it if returned gzipped
+    expect([bytes[0], bytes[1]]).not.toEqual([0x1f, 0x8b]);
+  });
+
+  it("returns 200 with an empty body for out-of-range tiles", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/1/0/1.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("returns 502 with CORS headers when the archive cannot be read", async () => {
+    await env.BUCKET.put("basemap/japan-broken.pmtiles", new Uint8Array(200));
+    const response = await exports.default.fetch(`${BASE}/japan-broken/0/0/0.mvt`);
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it("does not let a missing archive's 404 be cached", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-missing/0/0/0.mvt`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it.each([
+    "/japan-test/0/1/0.mvt", // z0 has no x=1
+    "/japan-test/23/0/0.mvt",
+    "/../secret/0/0/0.mvt",
+    "/Japan/0/0/0.mvt",
+    "/japan-test/0/0/0.pbf",
+  ])("paths of the wrong shape %s are 404", async (path) => {
+    const response = await exports.default.fetch(`${BASE}${path}`);
+    expect(response.status).toBe(404);
+  });
+
+  it("accepts only GET and HEAD", async () => {
+    const response = await exports.default.fetch(`${BASE}/japan-test/0/0/0.mvt`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(405);
+  });
+});
+
+describe("maps.queria.io", () => {
+  const MAPS = "https://maps.queria.io/v1";
+
+  beforeAll(async () => {
+    await env.BUCKET.put("maps/v1/light.json", '{"version":8}', {
+      httpMetadata: { contentType: "application/json" },
+    });
+    await env.BUCKET.put("basemap/assets/fonts/Noto Sans Regular/0-255.pbf", "glyphs");
+    await env.BUCKET.put("basemap/assets/sprites/light.json", "{}");
+    // R2 does not resolve .. in keys, so check whether it got past the validation by placing it at this key
+    await env.BUCKET.put("basemap/assets/fonts/../../maps/v1/light.json", "leak");
+  });
+
+  it("returns the same tile as assets.queria.io", async () => {
+    const response = await exports.default.fetch(`${MAPS}/tiles/basemap/japan-test/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/vnd.mapbox-vector-tile");
+    const boundaries = await exports.default.fetch(
+      `${MAPS}/tiles/boundaries/boundaries-test/1/1/0.mvt`,
+    );
+    expect(boundaries.status).toBe(200);
+  });
+
+  it("returns the poi sprite from the Worker", async () => {
+    const index = await exports.default.fetch(`${MAPS}/sprites/poi@2x.json`);
+    expect(index.status).toBe(200);
+    expect(((await index.json()) as Record<string, { pixelRatio: number }>).food.pixelRatio).toBe(
+      2,
+    );
+    const png = await exports.default.fetch(`${MAPS}/sprites/poi.png`);
+    expect(png.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await png.arrayBuffer()).slice(1, 4)).toEqual(
+      new TextEncoder().encode("PNG"),
+    );
+  });
+
+  it("returns fonts and sprites", async () => {
+    const font = await exports.default.fetch(`${MAPS}/fonts/Noto%20Sans%20Regular/0-255.pbf`);
+    expect(font.status).toBe(200);
+    expect(await font.text()).toBe("glyphs");
+    const sprite = await exports.default.fetch(`${MAPS}/sprites/light.json`);
+    expect(sprite.status).toBe(200);
+  });
+
+  it.each([
+    "/styles/other.json",
+    "/fonts/..%2F..%2Fmaps/v1/light.json",
+    "/sprites/missing.json",
+    "/tiles/duckdb-wasm/japan-test/1/1/0.mvt",
+    "/other",
+    `/fonts/${"a".repeat(1000)}/0-255.pbf`,
+    "/fonts/a%00b/0-255.pbf",
+  ])("other paths %s are 404", async (path) => {
+    const response = await exports.default.fetch(`${MAPS}${path}`);
+    expect(response.status).toBe(404);
+  });
+
+  it("paths outside /v1/ are 404", async () => {
+    const response = await exports.default.fetch(
+      "https://maps.queria.io/basemap/tiles/japan-test/1/1/0.mvt",
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it("returns 304 when the ETag matches", async () => {
+    const first = await exports.default.fetch(`${MAPS}/sprites/light.json`);
+    const etag = first.headers.get("ETag") ?? "";
+    expect(etag).not.toBe("");
+    await first.arrayBuffer();
+    const second = await exports.default.fetch(`${MAPS}/sprites/light.json`, {
+      headers: { "If-None-Match": etag },
+    });
+    expect(second.status).toBe(304);
+  });
+
+  it("returns 304 for weak ETags or multiple ETags if any matches", async () => {
+    const first = await exports.default.fetch(`${MAPS}/sprites/light.json`);
+    const etag = first.headers.get("ETag") ?? "";
+    await first.arrayBuffer();
+    const second = await exports.default.fetch(`${MAPS}/sprites/light.json`, {
+      headers: { "If-None-Match": `"other", W/${etag}` },
+    });
+    expect(second.status).toBe(304);
+  });
+
+  it("HEAD returns no body", async () => {
+    const response = await exports.default.fetch(`${MAPS}/sprites/light.json`, { method: "HEAD" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("ETag")).toBeTruthy();
+  });
+
+  it("returns 502 with CORS when R2 cannot be read", async () => {
+    const broken = {
+      get: () => Promise.reject(new Error("unavailable")),
+      head: () => Promise.reject(new Error("unavailable")),
+    } as unknown as R2Bucket;
+    const ctx = {
+      waitUntil: () => {},
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext;
+    const response = await worker.fetch(
+      new Request(`${MAPS}/sprites/dark.json`),
+      { BUCKET: broken },
+      ctx,
+    );
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+});
+
+describe("Tiles of dataset assets", () => {
+  const SHA = "a".repeat(64);
+  const store = {
+    text: async () => null,
+    size: async () => null,
+    range: async (key: string, offset: number, length: number) => {
+      if (key !== `assets/${SHA}`) throw new NotFoundError(key);
+      return fixture.slice(offset, offset + length);
+    },
+  };
+  const handler = makeHandler(() => ({
+    store,
+    tilesets: async () =>
+      new Map([
+        ["basemap", { name: "basemap", sha256: SHA }],
+        ["boundaries", { name: "boundaries", sha256: "c".repeat(64) }],
+        ["zoning", { name: "zoning", sha256: "d".repeat(64) }],
+        ["poi", { name: "poi", sha256: "e".repeat(64) }],
+        ["nlftp_hazard", { name: "nlftp_hazard", sha256: "f".repeat(64) }],
+        ["mlit_city_planning", { name: "mlit_city_planning", sha256: "9".repeat(64) }],
+        ["nlftp_facility", { name: "nlftp_facility", sha256: "8".repeat(64) }],
+        ["nlftp_education", { name: "nlftp_education", sha256: "7".repeat(64) }],
+      ]),
+    extents: async () => ({ "13": [136.0692, 20.4253, 153.9867, 35.8984] }),
+  }));
+  const fetchMaps = (path: string) =>
+    handler.fetch(new Request(`https://maps.queria.io${path}`), env, createExecutionContext());
+
+  it("returns the extents of areas, which the style points to", async () => {
+    const response = await fetchMaps("/v1/extents.json");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ "13": [136.0692, 20.4253, 153.9867, 35.8984] });
+    const style = (await (await fetchMaps("/v1/styles/light.json")).json()) as {
+      metadata: Record<string, string>;
+    };
+    expect(style.metadata["queria:bbox"]).toBe("https://maps.queria.io/v1/extents.json");
+  });
+
+  it("returns a tile from a sha256 asset", async () => {
+    const response = await fetchMaps(`/v1/tiles/basemap/${SHA}/1/1/0.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("a missing asset is 404", async () => {
+    const response = await fetchMaps(`/v1/tiles/basemap/${"b".repeat(64)}/1/1/0.mvt`);
+    expect(response.status).toBe(404);
+  });
+
+  it("TileJSON returns the tile URL and zoom of the current asset", async () => {
+    const response = await fetchMaps("/v1/tilesets/basemap.json");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { tiles: string[]; minzoom: number; maxzoom: number };
+    expect(body.tiles).toEqual([`https://maps.queria.io/v1/tiles/basemap/${SHA}/{z}/{x}/{y}.mvt`]);
+    expect(body.minzoom).toBe(0);
+    expect(body.maxzoom).toBe(1);
+  });
+
+  it("a missing tileset is 404", async () => {
+    const response = await fetchMaps("/v1/tilesets/nothing.json");
+    expect(response.status).toBe(404);
+  });
+
+  it("the style's tiles point to the current tileset", async () => {
+    const response = await fetchMaps("/v1/styles/light.json");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const style = (await response.json()) as {
+      sources: Record<string, { tiles?: string[]; maxzoom?: number }>;
+      layers: { id: string; type: string }[];
+    };
+    expect(style.sources.protomaps.tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/basemap/${SHA}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.sources["queria-city"].maxzoom).toBe(12);
+    expect(style.sources.photo).toBeUndefined();
+    expect(style.layers.some((l) => l.type === "fill")).toBe(true);
+  });
+
+  it("the aerial photo style overlays only labels on the photo", async () => {
+    const response = await fetchMaps("/v1/styles/photo.json");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { type: string; tiles?: string[] }>;
+      layers: { id: string; type: string }[];
+    };
+    expect(style.sources.photo.type).toBe("raster");
+    expect(style.layers[0]).toMatchObject({ id: "photo", type: "raster" });
+    expect(style.layers.slice(1).every((l) => l.type === "symbol")).toBe(true);
+  });
+
+  it("public data in layers overlays above roads and buildings and below labels", async () => {
+    const response = await fetchMaps("/v1/styles/light.json?layers=zoning,flood");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { type: string; tiles?: string[] }>;
+      layers: { id: string; type: string }[];
+    };
+    expect(style.sources["queria-zoning"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/zoning/${"d".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    // flood is the flood_inundation layer of the nlftp_hazard tileset
+    const flood = style.layers.find((l) => l.id === "queria-flood") as {
+      "source-layer"?: string;
+      minzoom?: number;
+    };
+    expect(flood["source-layer"]).toBe("flood_inundation");
+    expect(flood.minzoom).toBe(12);
+    const ids = style.layers.map((l) => l.id);
+    const firstSymbol = style.layers.findIndex((l) => l.type === "symbol");
+    expect(ids.indexOf("queria-zoning")).toBeLessThan(ids.indexOf("queria-flood"));
+    expect(ids.indexOf("queria-flood-line")).toBe(firstSymbol - 1);
+  });
+
+  it("draws the poi layer by group, in place of the basemap's own points of interest", async () => {
+    const plain = (await (await fetchMaps("/v1/styles/light.json")).json()) as {
+      layers: { id: string; "source-layer"?: string }[];
+    };
+    expect(plain.layers.some((l) => l["source-layer"] === "pois")).toBe(true);
+    const response = await fetchMaps("/v1/styles/light.json?layers=poi&poi=food,medical");
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, { tiles?: string[]; maxzoom?: number }>;
+      layers: { id: string; filter?: unknown; "source-layer"?: string }[];
+      sprite: unknown;
+    };
+    expect(style.sources["queria-poi"].maxzoom).toBe(16);
+    expect(style.sources["queria-poi"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/poi/${"e".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.layers.find((l) => l.id === "queria-poi")?.filter).toEqual([
+      "in",
+      ["get", "group"],
+      ["literal", ["food", "medical"]],
+    ]);
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://maps.queria.io/v1/sprites/light" },
+      { id: "poi", url: "https://maps.queria.io/v1/sprites/poi" },
+    ]);
+    // The basemap keeps its stations and natural features, and leaves its shops to the poi layer
+    const pois = style.layers.find((l) => l["source-layer"] === "pois");
+    const kept = (pois?.filter as [string, unknown, [string, unknown, [string, string[]]]]).at(
+      -1,
+    ) as [string, unknown, [string, string[]]];
+    expect(kept[2][1]).toContain("station");
+    expect(kept[2][1]).not.toContain("restaurant");
+    expect((await fetchMaps("/v1/styles/light.json?layers=poi&poi=nothing")).status).toBe(400);
+    // Places with no one there show only when asked for
+    const all = (await (await fetchMaps("/v1/styles/light.json?layers=poi")).json()) as {
+      layers: { id: string; filter?: unknown }[];
+    };
+    expect(all.layers.find((l) => l.id === "queria-poi")?.filter).toEqual([
+      "!=",
+      ["get", "group"],
+      "facility",
+    ]);
+    // A later overlay does not cover the poi names
+    const flood = (await (await fetchMaps("/v1/styles/light.json?layers=poi,flood")).json()) as {
+      layers: { id: string }[];
+    };
+    const ids = flood.layers.map((l) => l.id);
+    expect(ids.indexOf("queria-flood")).toBeLessThan(ids.indexOf("queria-poi"));
+    // The embed page takes the same groups
+    const embed = await (await fetchMaps("/v1/embed?layers=poi&poi=food")).text();
+    expect(embed).toContain('["literal",["food"]]');
+    expect((await fetchMaps("/v1/embed?layers=poi&poi=nothing")).status).toBe(400);
+  });
+
+  it("hazard layers read one nlftp_hazard source, a layer per table", async () => {
+    const response = await fetchMaps(
+      "/v1/styles/light.json?layers=tsunami_inundation,landslide_hazard_area",
+    );
+    expect(response.status).toBe(200);
+    const style = (await response.json()) as {
+      sources: Record<string, unknown>;
+      layers: { id: string; source?: string; "source-layer"?: string }[];
+    };
+    expect(Object.keys(style.sources).filter((s) => s.startsWith("queria-nlftp"))).toEqual([
+      "queria-nlftp_hazard",
+    ]);
+    expect((style.sources["queria-nlftp_hazard"] as { tiles: string[] }).tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/nlftp_hazard/${"f".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    const layer = (id: string) => style.layers.find((l) => l.id === id)?.["source-layer"];
+    expect(layer("queria-tsunami_inundation")).toBe("tsunami_inundation");
+    expect(layer("queria-landslide_hazard_area")).toBe("landslide_hazard_area");
+  });
+
+  it("facilities are circles and school districts outlines", async () => {
+    const style = (await (
+      await fetchMaps("/v1/styles/light.json?layers=school,elementary_school_district")
+    ).json()) as { layers: { id: string; type: string; "source-layer"?: string }[] };
+    const layer = (id: string) => style.layers.find((l) => l.id === id);
+    expect(layer("queria-school")).toMatchObject({ type: "circle", "source-layer": "school" });
+    expect(layer("queria-elementary_school_district")).toMatchObject({
+      type: "line",
+      "source-layer": "elementary_school_district",
+    });
+  });
+
+  it("location_optimization reads the mlit_city_planning tileset", async () => {
+    const style = (await (
+      await fetchMaps("/v1/styles/light.json?layers=location_optimization")
+    ).json()) as {
+      sources: Record<string, { tiles?: string[]; minzoom?: number }>;
+      layers: { id: string; "source-layer"?: string }[];
+    };
+    expect(style.sources["queria-mlit_city_planning"].tiles).toEqual([
+      `https://maps.queria.io/v1/tiles/mlit_city_planning/${"9".repeat(64)}/{z}/{x}/{y}.mvt`,
+    ]);
+    expect(style.sources["queria-mlit_city_planning"].minzoom).toBe(8);
+    expect(
+      style.layers.find((l) => l.id === "queria-location_optimization")?.["source-layer"],
+    ).toBe("location_optimization");
+  });
+
+  it("unknown layers is 400, layers with no tileset is 502", async () => {
+    expect((await fetchMaps("/v1/styles/light.json?layers=nothing")).status).toBe(400);
+    expect((await fetchMaps("/v1/styles/light.json?layers=land_price")).status).toBe(502);
+    expect((await fetchMaps("/v1/embed?layers=nothing")).status).toBe(400);
+  });
+
+  it("the style is 502 when the tileset cannot be read", async () => {
+    const broken = makeHandler(() => ({
+      store,
+      tilesets: () => Promise.reject(new Error("unavailable")),
+      extents: () => Promise.reject(new Error("unavailable")),
+    }));
+    const response = await broken.fetch(
+      new Request("https://maps.queria.io/v1/styles/dark.json"),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(502);
+  });
+
+  it("the embed page returns with the style written in", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("東京駅")}&style=photo`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("cyberjapandata.gsi.go.jp");
+    // q is looked up by the Worker in places, and the place is written into the page
+    expect(html).toContain('"marker":[139.767,35.681]');
+    expect(html).toContain('"label":"東京駅 東京都千代田区丸の内一丁目"');
+    expect(html).not.toContain("places.queria.io");
+  });
+
+  it("a place found by embed's q is centered before center", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京駅")}&center=135.5,34.7`,
+    );
+    expect(await response.text()).toContain('"center":[139.767,35.681]');
+  });
+
+  it("embed's q that places does not find is looked up as an address in the geocoder", async () => {
+    const response = await fetchMaps(
+      `/v1/embed?q=${encodeURIComponent("東京都千代田区紀尾井町1-3")}`,
+    );
+    const html = await response.text();
+    expect(html).toContain('"center":[139.737,35.68]');
+    expect(html).toContain('"label":"東京都千代田区紀尾井町1-3"');
+  });
+
+  it("an embed page that places refused has no pin and is not put in the cache", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("上限")}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toContain('"marker":null');
+  });
+
+  it("embed text does not close a script tag", async () => {
+    const response = await fetchMaps(`/v1/embed?q=${encodeURIComponent("</script><b>")}`);
+    expect(await response.text()).not.toContain("</script><b>");
+  });
+
+  it.each(["style=other", "zoom=30", "center=abc", "marker=1"])(
+    "unreadable embed argument %s is 400",
+    async (query) => {
+      const response = await fetchMaps(`/v1/embed?${query}`);
+      expect(response.status).toBe(400);
+    },
+  );
+
+  describe("Key", () => {
+    const calls: { api: string; key: string | null }[] = [];
+    const keys = {
+      check: async ({ api, key }: { api: string; key: string | null }) => {
+        calls.push({ api, key });
+        return key === "qa_bad"
+          ? {
+              ok: false as const,
+              status: 401 as const,
+              code: "invalid_key" as const,
+              message: "invalid",
+            }
+          : { ok: true as const, tier: key ? ("free" as const) : ("trial" as const) };
+      },
+    };
+    const fetchWithKeys = (path: string) =>
+      handler.fetch(
+        new Request(`https://maps.queria.io${path}`),
+        { ...env, KEYS: keys },
+        createExecutionContext(),
+      );
+
+    it("counts style loads, and an invalid key is 401", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/styles/light.json?key=qa_ok")).status).toBe(200);
+      expect(calls).toEqual([{ api: "maps", key: "qa_ok" }]);
+      const bad = await fetchWithKeys("/v1/styles/light.json?key=qa_bad");
+      expect(bad.status).toBe(401);
+      expect(((await bad.json()) as { error: { code: string } }).error.code).toBe("invalid_key");
+    });
+
+    it("no key is counted as a trial", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/embed")).status).toBe(200);
+      expect(calls).toEqual([{ api: "maps", key: null }]);
+    });
+
+    it("a base style without a key is not checked", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys("/v1/styles/light.json")).status).toBe(200);
+      expect((await fetchWithKeys("/v1/styles/dark.json")).status).toBe(200);
+      expect(calls).toEqual([]);
+    });
+
+    it("a style with layers or poi and no key is still checked", async () => {
+      calls.length = 0;
+      await fetchWithKeys("/v1/styles/light.json?layers=zoning");
+      await fetchWithKeys("/v1/styles/light.json?poi=food");
+      expect(calls).toEqual([
+        { api: "maps", key: null },
+        { api: "maps", key: null },
+      ]);
+    });
+
+    it("tiles are not counted", async () => {
+      calls.length = 0;
+      expect((await fetchWithKeys(`/v1/tiles/basemap/${SHA}/1/1/0.mvt?key=qa_bad`)).status).toBe(
+        200,
+      );
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it.each(["size=5000x10", "zoom=30", "markers=abc", "", "scale=3&center=139,35"])(
+    "unreadable static image argument %s is 400",
+    async (query) => {
+      const response = await fetchMaps(`/v1/static?${query}`);
+      expect(response.status).toBe(400);
+    },
+  );
+});

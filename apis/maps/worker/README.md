@@ -1,0 +1,62 @@
+# Worker
+
+maps.queria.io の Worker。Queria の maps データセット（このリポジトリの直下で作る）のタイルセットを `{z}/{x}/{y}.mvt` のタイルで返し、地図のスタイル・フォント・スプライトも返す。
+
+## URL
+
+```
+https://maps.queria.io/v1/styles/{light,dark,photo}.json?layers=<zoning,land_price,mesh_250m,poi,flood,tsunami_inundation,…>&poi=<food,medical,…>
+https://maps.queria.io/v1/tilesets/<タイルセット名>.json
+https://maps.queria.io/v1/extents.json
+https://maps.queria.io/v1/tiles/<タイルセット名>/<sha256>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt
+https://maps.queria.io/v1/embed?q=<場所の名前>&center=<経度,緯度>&zoom=<ズーム>&marker=<経度,緯度>&style=<light|dark|photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/static?center=<経度,緯度>&zoom=<ズーム>&size=<幅x高さ>&scale=<1|2>&markers=<経度,緯度|…>&style=<light|dark|photo>&layers=<…>&poi=<…>
+https://maps.queria.io/v1/fonts/<fontstack>/<range>.pbf
+https://maps.queria.io/v1/sprites/<名前>
+```
+
+- スタイルは Worker が作る。背景地図と境界のタイルは今の main のタイルセットを指す。`photo` は国土地理院の航空写真（シームレス空中写真）を地理院のサーバーから読み、その上に地名・道路名などの文字だけを重ねる
+- 駅と公共施設（役所・裁判所・警察署・消防署・図書館・病院・学校・大学・博物館）は places.queria.io の場所から描き、地物に `id`（place_id）・`name`・`kind`・`type` を持たせる（タイルセット `landmark`）。駅はズーム 12 から、役所・病院などは 14 から、学校・博物館は 15 から。役所は国土数値情報の一覧と Wikidata にある場所だけ（ほかの出典は部署・窓口・催しも役所として持つため）。背景地図の OpenStreetMap の駅・役所・学校・図書館・博物館の記号は出さない。`landmark` のタイルセットが無いあいだは OpenStreetMap の記号のまま
+- `layers` はカンマ区切りで公的データを重ねる。道路や建物の上、文字の下に、並べた順で重ねる。知らない名前は 400
+  - `zoning`: 用途地域（ズーム 8〜）。用途地域ごとに色を塗る
+  - `land_price`: 地価公示・地価調査の最新の年の地点（ズーム 8〜）。価格（円/㎡）で色を変える
+  - `mesh_250m`: 250m メッシュの人口（ズーム 9〜、令和2年国勢調査）
+  - `poi`: 店と施設（places.queria.io の場所）。業種ごとの色と絵柄の丸いアイコン（絵柄は [Maki](https://github.com/mapbox/maki)、CC0）で、ズーム 15 から横に同じ色で名前を出す。重なる場所は大きい施設を残して隠す。ズーム 10 から病院・大学・百貨店など、12 からチェーン・学校・スーパーなど、14 から全部（店の多い都心は 14・15 では間引き、16 で全部）。`poi=food,medical` のように業種で絞れる（food・grocery・retail・medical・care・education・public・lodging・leisure・beauty・finance・auto・services・other・facility）。facility は人のいない設備（ATM・駐車場・宅配ロッカー・自動販売機など）で、`poi=` で名指ししたときだけ出す。背景地図の OpenStreetMap の店のアイコンは出さない。アイコンの画像は `/v1/sprites/poi` で Worker が返す（`scripts/poi-sprite.mjs` で作る）
+  - `flood`: 洪水浸水想定区域（想定最大規模）。タイルセット `nlftp_hazard` のレイヤー `flood_inundation` を浸水深のランクで塗る（区域が細かく多いので、ズーム 12 から）
+  - `tsunami_inundation`・`storm_surge_inundation`・`pluvial_flood_inundation`: 津波・高潮・内水の浸水想定。`nlftp_hazard` の同じ名前のレイヤーを浸水深で塗る（色は国交省のハザードマップと同じ段階）
+  - `landslide_hazard_area`: 土砂災害警戒区域（黄）と特別警戒区域（赤）
+  - `large_fill_area`: 大規模盛土造成地（谷埋め型・腹付け型）
+  - `location_optimization`: 立地適正化計画の居住誘導区域（青）・都市機能誘導区域（赤）・居住調整地域（灰）。タイルセット `mlit_city_planning` のレイヤー `location_optimization`（ズーム 8 から）
+  - `medical_institution`・`school`・`public_facility`・`welfare`: 医療機関・学校・公共施設・福祉施設の点（`nlftp_facility`、ズーム 10 から）
+  - `elementary_school_district`・`junior_high_school_district`: 小学校区・中学校区の境界線（`nlftp_education`、ズーム 8 から）
+  - `did`: 人口集中地区（`nlftp_boundary`、ズーム 6 から）
+  - `future_population_mesh_250m`: 250m メッシュの 2025→2050 年の人口の増減率。減るほど青、増えるほど赤（`nlftp_population`、ズーム 9 から）
+  - `mesh_100m`: 100m メッシュの土地利用（`nlftp_landuse`、ズーム 10 から）
+  - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
+- `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
+- `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
+- `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
+- `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
+- `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
+
+R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。
+
+- `<アーカイブ名>` は日付入りの PMTiles の名前。同じ URL の中身は変わらないので、タイルは `immutable` で返す
+- スタイルは 5 分、フォントとスプライトは 1 日キャッシュさせる。`If-None-Match` が `ETag` と同じなら 304
+- タイルの実体が無い場所 (海・範囲外) は本文の空な 200
+- 無いアーカイブ、`/v1/` の外の道は 404 (`Cache-Control: no-store`)
+- アーカイブが読めないときは 502 (`Cache-Control: no-store`)
+- 地図の読み込み（スタイル・TileJSON・埋め込み）は 1 回ごとに API キーを照合して数える（`key` の問い合わせか `Authorization: Bearer`）。キーなしは IP アドレスごとの試用の上限（1 分 10 回・1 日 100 回）で使える。断るときは 401・403・429 と `{"error":{"code","message"}}`。タイル・フォント・スプライトは数えない
+- どの応答にも `Access-Control-Allow-Origin: *` を付ける
+
+## 開発とデプロイ
+
+```bash
+pnpm install
+pnpm test && pnpm typecheck && pnpm check
+pnpm run deploy       # 本番（maps.queria.io）
+pnpm run deploy:stg   # stg（maps.stg.queria.io）
+```
+
+Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-basemap`）に、`main` への push で stg（`queria-basemap-stg`、https://maps.stg.queria.io）にデプロイします。stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合し、場所の検索は `queria-places-stg` を呼びます。データは本番と同じ data.queria.io の公開データセットを読みます。stg は assets.queria.io の経路を持ちません。
