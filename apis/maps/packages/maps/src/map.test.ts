@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPublicLayer, styleUrl } from "./map.js";
+import { isPublicLayer, keepAdded, styleUrl } from "./map.js";
 import { fromLngLat, lngLat } from "./position.js";
 
 describe("styleUrl", () => {
@@ -28,5 +28,32 @@ describe("lngLat", () => {
 describe("isPublicLayer", () => {
   it("knows the layers of maps.queria.io", () => {
     expect(["zoning", "roads", "flood"].filter(isPublicLayer)).toEqual(["zoning", "flood"]);
+  });
+});
+
+describe("keepAdded", () => {
+  const style = (...ids: string[]) => ({
+    version: 8 as const,
+    sources: { base: { type: "vector" as const, url: "https://example.com/base.json" } },
+    layers: ids.map((id) => ({ id, type: "background" as const })),
+  });
+  const drawn = (id: string, source: string) => ({ id, type: "fill" as const, source });
+
+  it("keeps what was drawn, under the same label of the new style", () => {
+    const previous = { ...style("land", "roads", "labels"), layers: [...style("land", "roads").layers, drawn("areas-fill", "areas"), ...style("labels").layers] };
+    previous.sources = { ...previous.sources, areas: { type: "geojson", data: { type: "FeatureCollection", features: [] } } } as typeof previous.sources;
+    const kept = keepAdded(previous, style("land-dark", "roads", "labels"), new Set(["land", "roads", "labels"]));
+    expect(kept.layers.map((l) => l.id)).toEqual(["land-dark", "roads", "areas-fill", "labels"]);
+    expect(Object.keys(kept.sources)).toEqual(["base", "areas"]);
+  });
+
+  it("puts what was drawn last on top when nothing of the style was above it", () => {
+    const previous = { ...style("land"), layers: [...style("land").layers, drawn("route-line", "base")] };
+    expect(keepAdded(previous, style("land"), new Set(["land"])).layers.map((l) => l.id)).toEqual(["land", "route-line"]);
+  });
+
+  it("drops nothing of the new style and adds nothing on the first style", () => {
+    expect(keepAdded(undefined, style("land"), new Set())).toEqual(style("land"));
+    expect(keepAdded(style("land", "old"), style("land", "new"), new Set(["land", "old"])).layers.map((l) => l.id)).toEqual(["land", "new"]);
   });
 });
