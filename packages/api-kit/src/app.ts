@@ -35,6 +35,11 @@ export const waitUntilOf = (c: Context): ((p: Promise<unknown>) => void) | undef
 
 export type ApiBindings = { KEYS?: KeyService };
 
+const tiers = new WeakMap<Request, string>();
+
+/** The tier of the key the request passed (free, pro, ...). "unchecked" without KEYS, undefined outside /v1/* */
+export const tierOf = (c: Context): string | undefined => tiers.get(c.req.raw);
+
 /**
  * A new app for the API `api` (the name in queria-api-keys). Invalid input is invalid_request,
  * ApiError is answered with its code, Unavailable and anything else with internal
@@ -60,7 +65,10 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(api: string) =
   app.use("/v1/*", async (c, next) => {
     if (c.req.method === "OPTIONS") return next();
     const checked = await checkKey(c.env.KEYS, api, c.req.raw);
-    if (checked.ok) return next();
+    if (checked.ok) {
+      tiers.set(c.req.raw, checked.tier);
+      return next();
+    }
     const headers: Record<string, string> =
       checked.retryAfter === undefined ? {} : { "Retry-After": String(checked.retryAfter) };
     return errorResponse(new ApiError(checked.code, checked.message, checked.status, headers));

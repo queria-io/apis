@@ -7,6 +7,7 @@ import {
   encodeCursor,
   type KeyService,
   keyOf,
+  tierOf,
   Unavailable,
 } from "../src";
 
@@ -22,7 +23,7 @@ const keys = (
 
 const appWith = (service?: KeyService) => {
   const app = apiApp<{ Bindings: { KEYS?: KeyService } }>("places");
-  app.get("/v1/ok", (c) => c.json({ ok: true }));
+  app.get("/v1/ok", (c) => c.json({ ok: true, tier: tierOf(c) }));
   app.get("/v1/own", () => {
     throw new ApiError("job_running", "A job is running", 409);
   });
@@ -47,7 +48,7 @@ describe("apiApp", () => {
   it("passes the key, where it came from and the API to the check", async () => {
     const seen: unknown[] = [];
     const res = await appWith(keys({ ok: true, tier: "free" }, seen))("/v1/ok?key=qa_1");
-    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, tier: "free" });
     expect(seen[0]).toMatchObject({ api: "places", key: "qa_1", place: "query" });
   });
   it("answers a refused key with its code and Retry-After", async () => {
