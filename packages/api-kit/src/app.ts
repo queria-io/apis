@@ -1,0 +1,70 @@
+// The Hono app every API starts from: the error shape, CORS, the key check on /v1/* and the shared schemas.
+import { OpenAPIHono, z } from "@hono/zod-openapi";
+import type { Context, Env } from "hono";
+import { cors } from "hono/cors";
+
+import { ApiError, ERROR_STATUS, type ErrorCode, errorResponse, Unavailable } from "./errors";
+import { checkKey, type KeyService } from "./keys";
+
+export const ErrorSchema = z
+  .object({ error: z.object({ code: z.string(), message: z.string() }) })
+  .openapi("Error");
+
+export const SourceSchema = z
+  .object({
+    dataset: z.string().openapi({ example: "queria/places" }),
+    version: z.string().openapi({ description: "Version of the data the answer used" }),
+    attribution: z
+      .string()
+      .openapi({ description: "Show this with the results when you publish them" }),
+  })
+  .openapi("Source");
+
+export const fail = (code: ErrorCode, message: string): Response =>
+  errorResponse(new ApiError(code, message, ERROR_STATUS[code]));
+
+/** The request's waitUntil. app.request in tests has no ExecutionContext */
+export const waitUntilOf = (c: Context): ((p: Promise<unknown>) => void) | undefined => {
+  try {
+    const ctx = c.executionCtx;
+    return (p) => ctx.waitUntil(p);
+  } catch {
+    return undefined;
+  }
+};
+
+export type ApiBindings = { KEYS?: KeyService };
+
+/**
+ * A new app for the API `api` (the name in queria-api-keys). Invalid input is invalid_request,
+ * ApiError is answered with its code, Unavailable and anything else with internal
+ */
+export const apiApp = <E extends Env & { Bindings: ApiBindings }>(api: string) => {
+  const app = new OpenAPIHono<E>({
+    defaultHook: (result) => {
+      if (result.success) return undefined;
+      const issue = result.error.issues[0];
+      return fail("invalid_request", `${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`);
+    },
+  });
+  app.onError((err) => {
+    if (err instanceof ApiError) return errorResponse(err);
+    console.error(err);
+    return fail("internal", err instanceof Unavailable ? "Cannot read the data" : "Server error");
+  });
+  app.notFound(() => fail("not_found", "No such endpoint"));
+  app.use(
+    "*",
+    cors({ origin: "*", allowMethods: ["GET", "POST"], exposeHeaders: ["Retry-After"] }),
+  );
+  app.use("/v1/*", async (c, next) => {
+    if (c.req.method === "OPTIONS") return next();
+    const checked = await checkKey(c.env.KEYS, api, c.req.raw);
+    if (checked.ok) return next();
+    const headers: Record<string, string> =
+      checked.retryAfter === undefined ? {} : { "Retry-After": String(checked.retryAfter) };
+    return errorResponse(new ApiError(checked.code, checked.message, checked.status, headers));
+  });
+  app.openAPIRegistry.register("Error", ErrorSchema);
+  return app;
+};
