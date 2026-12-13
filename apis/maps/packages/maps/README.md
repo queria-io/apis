@@ -12,7 +12,8 @@
 </queria-map>
 ```
 
-- `queria-map` の属性: `center`（緯度,経度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`。人のいない設備〔ATM・駐車場など〕の `facility` は名指ししたときだけ出る）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`click`（地面を押したときの動き。`profile` で地点と町丁目のカード、`nearby` で周りの場所の一覧）・`key`
+- `queria-map` の属性: `center`（緯度,経度）・`zoom`・`map-style`（`light`・`dark`・`photo`）・`layers`（重ねる公的データ。例 `zoning,flood`）・`poi`（店の業種を絞る。例 `food,medical`。人のいない設備〔ATM・駐車場など〕の `facility` は名指ししたときだけ出る）・`poi-card`（`panel` で店の詳細を地図の左の欄に出す）・`search`（検索欄を出す）・`click`（地面を押したときの動き。`profile` で地点と町丁目のカード、`nearby` で周りの場所の一覧）・`key`・`loading`（`lazy` で、画面の近く〔400px 以内〕まで来てから地図を作る。img の `loading` と同じ）
+- `map-style` は後から書き換えられる。書き換えても、塗り分けや経路など地図の上に描いたものは残る
 - `queria-marker` の属性: `position`・`title`・`color`。中の文字はクリックで吹き出しに出る
 
 ## JavaScript で使う
@@ -30,6 +31,9 @@ map.addControl(new SearchBox(map), "top-left");
 
 // 地域コードで塗り分けて凡例を出す
 await map.paintAreas({ level: "city", name: "人口", values: { "13101": 68000, "13102": 170000 } });
+
+// 背景だけを暗い地図に替える。塗り分けや経路は残る
+map.setStyle("dark");
 
 // 経路と到達圏
 const { route } = await map.showRoute([[139.767, 35.681], [139.7528, 35.6852]], { mode: "walk" });
