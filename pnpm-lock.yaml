@@ -209,6 +209,9 @@ importers:
       '@protomaps/basemaps':
         specifier: 5.7.2
         version: 5.7.2
+      '@queria-io/api-kit':
+        specifier: workspace:*
+        version: link:../../../packages/api-kit
       '@queria-io/fdl':
         specifier: ^0.22.1
         version: 0.22.1
