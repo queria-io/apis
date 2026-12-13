@@ -477,8 +477,32 @@ export const areaFilter = (
   return (code) => codes.has((code ?? "").slice(0, 5));
 };
 
+/**
+ * 照合の読み口。一括変換の住所はこれを 1 つ共有し、同じ市区町村の町字・番号の行を一括の中で 1 回だけ読む。
+ * 読んだ行は一括が終われば手放す (isolate には残さない)
+ */
+export type Batch = { built: Built; session: Session; stats: ForwardStats; cold: boolean };
+
+export const openBatch = async (env: ForwardEnv): Promise<Batch> => {
+  const stats = emptyStats();
+  const cold = cached === null;
+  const built = await builtFor(env, stats);
+  return { built, session: session(built, stats), stats, cold };
+};
+
+/** 一括の中の 1 件で増えた分。ログに 1 件ごとの読みを出す */
+const since = (before: ForwardStats, now: ForwardStats): ForwardStats => ({
+  reads: now.reads - before.reads,
+  bytes: now.bytes - before.bytes,
+  r2_ms: now.r2_ms - before.r2_ms,
+  cities: now.cities.slice(before.cities.length),
+  rows: now.rows - before.rows,
+  setup_ms: now.setup_ms - before.setup_ms,
+});
+
 export const geocode = async (
-  env: ForwardEnv,
+  /** 一括で共有する読み口。空や長すぎる住所では開かない */
+  open: () => Promise<Batch>,
   address: string,
   limit: number,
   /** 都道府県コード (2 桁) か市区町村コード (5 桁)。渡されたら、その中の結果だけを返す */
@@ -490,11 +514,10 @@ export const geocode = async (
 }> => {
   // 空の住所と長すぎる住所は照合しない (一括の住所は API で長さを検証しない。照合の計算量は住所の長さの 3 乗で増える)
   checkAddress(address);
-  const stats = emptyStats();
+  const batch = await open();
+  const { built, session: s, stats } = batch;
+  const before = { ...stats, cities: [...stats.cities] };
   const t0 = Date.now();
-  const cold = cached === null;
-  const built = await builtFor(env, stats);
-  const s = session(built, stats);
   const inArea = areaFilter(built.cities, area);
   const a = norm(address);
   // 住所のいちばん前に書かれた都道府県名。住所全体と一致したら、市区町村以下は推定しない
@@ -520,7 +543,14 @@ export const geocode = async (
         )
       ).filter((x) => inArea(x.ids.lg_code));
   // ログには住所を書かない。読んだ量と時間だけ (住所と結果は src/request_log.ts で別に記録する)
-  console.log(JSON.stringify({ geocode: true, cold, wall_ms: Date.now() - t0, ...stats }));
+  console.log(
+    JSON.stringify({
+      geocode: true,
+      cold: batch.cold && before.reads === 0,
+      wall_ms: Date.now() - t0,
+      ...since(before, stats),
+    }),
+  );
   // 市区町村まで読めなければ、住所に書かれた都道府県の代表点を返す
   const results =
     found.length > 0
