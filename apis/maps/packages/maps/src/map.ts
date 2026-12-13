@@ -174,13 +174,16 @@ export class Map {
    * GeoJSON, routes) stays, under the labels as before. Legends keep the colors of the style they were drawn on
    */
   setStyle(style: MapStyle | string): this {
-    this.maplibre.setStyle(styleUrl(style, this.key, this.#layers, this.#poiGroups), {
-      transformStyle: (previous, next) => {
-        const kept = keepAdded(previous, next, this.#own);
-        this.#own = new Set(next.layers.map((l) => l.id));
-        return kept;
-      },
-    });
+    // Once the first style has loaded, so that its own layers are known: a style swapped in before then would be kept whole
+    void this.ready().then(() =>
+      this.maplibre.setStyle(styleUrl(style, this.key, this.#layers, this.#poiGroups), {
+        transformStyle: (previous, next) => {
+          const kept = keepAdded(previous, next, this.#own);
+          this.#own = new Set(next.layers.map((l) => l.id));
+          return kept;
+        },
+      }),
+    );
     return this;
   }
 
