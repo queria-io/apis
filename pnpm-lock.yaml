@@ -409,12 +409,24 @@ importers:
 
   apis/subsidy-search:
     dependencies:
-      '@queria-io/fdl-js':
-        specifier: ^0.22.0
+      '@hono/zod-openapi':
+        specifier: ^1.6.3
+        version: 1.6.4(hono@4.13.26)(zod@4.6.7)
+      '@queria-io/api-kit':
+        specifier: workspace:*
+        version: link:../../packages/api-kit
+      '@queria-io/fdl':
+        specifier: ^0.22.1
         version: 0.22.1
+      hono:
+        specifier: ^4.13.14
+        version: 4.13.26
       hyparquet:
         specifier: ^1.33.0
         version: 1.35.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: ^1.0.0
