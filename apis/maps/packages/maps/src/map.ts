@@ -1,6 +1,6 @@
 // A map of Japan in a few lines, in the manner of Google Maps' Map: new Map(element, { center, zoom }).
 // The MapLibre map underneath is `map.maplibre`, for anything this class does not cover.
-import maplibregl, { type IControl, type LngLatBoundsLike, type Map as MapLibreMap, type MapOptions as MapLibreOptions } from "maplibre-gl";
+import maplibregl, { type IControl, type LngLatBoundsLike, type Map as MapLibreMap, type MapOptions as MapLibreOptions, type StyleSpecification } from "maplibre-gl";
 import { addMapLayers, geometriesBounds, legendElement, linkCss, type AreaLevel, type MapLayer, type Rows } from "./layers.js";
 import { type Palette } from "./palette.js";
 import { lngLat, type Position } from "./position.js";
@@ -112,6 +112,25 @@ export type GeoJSONOptions = {
   fit?: boolean;
 };
 
+/**
+ * The next style with what was added over the previous one: the layers that are not the previous style's own, each
+ * under the same layer of the style as before (the labels), and the sources they read
+ */
+export const keepAdded = (previous: StyleSpecification | undefined, next: StyleSpecification, own: ReadonlySet<string>): StyleSpecification => {
+  if (!previous) return next;
+  const layers = [...next.layers];
+  const sources = { ...next.sources };
+  previous.layers.forEach((layer, i) => {
+    if (own.has(layer.id) || layers.some((l) => l.id === layer.id)) return;
+    const below = previous.layers.slice(i + 1).find((l) => own.has(l.id) && layers.some((n) => n.id === l.id));
+    const at = below ? layers.findIndex((l) => l.id === below.id) : layers.length;
+    layers.splice(at, 0, layer);
+    const source = "source" in layer ? layer.source : undefined;
+    if (source && !(source in sources) && previous.sources[source]) sources[source] = previous.sources[source];
+  });
+  return { ...next, sources, layers };
+};
+
 /** Something drawn on the map, removed with remove() */
 export type Drawn = { remove: () => void };
 
@@ -124,10 +143,16 @@ export class Map {
   readonly maplibre: MapLibreMap;
   readonly key?: string;
   readonly #loaded: Promise<void>;
+  readonly #layers: readonly PublicLayer[];
+  readonly #poiGroups?: readonly PoiGroup[];
+  /** The ids of the layers of the style itself, not added over it */
+  #own = new Set<string>();
 
   constructor(container: HTMLElement | string, { key, center = { latitude: 35.681, longitude: 139.767 }, zoom = 10, style = "light", layers = [], poi = {}, click, controls = true, maplibre = {} }: MapOptions = {}) {
     linkCss(maplibregl.getVersion());
     this.key = key;
+    this.#layers = layers;
+    this.#poiGroups = poi.groups;
     this.maplibre = new maplibregl.Map({
       container,
       style: styleUrl(style, key, layers, poi.groups),
@@ -141,6 +166,25 @@ export class Map {
     watchPoi(this, poi);
     if (click) watchClick(this, click, poi.onError);
     this.#loaded = this.maplibre.loaded() ? Promise.resolve() : new Promise((resolve) => this.maplibre.once("load", () => resolve()));
+    this.maplibre.once("style.load", () => (this.#own = new Set(this.maplibre.getStyle().layers.map((l) => l.id))));
+  }
+
+  /**
+   * Change the style, as for a dark theme, with the same public layers and key. What was drawn over the map (areas,
+   * GeoJSON, routes) stays, under the labels as before. Legends keep the colors of the style they were drawn on
+   */
+  setStyle(style: MapStyle | string): this {
+    // Once the first style has loaded, so that its own layers are known: a style swapped in before then would be kept whole
+    void this.ready().then(() =>
+      this.maplibre.setStyle(styleUrl(style, this.key, this.#layers, this.#poiGroups), {
+        transformStyle: (previous, next) => {
+          const kept = keepAdded(previous, next, this.#own);
+          this.#own = new Set(next.layers.map((l) => l.id));
+          return kept;
+        },
+      }),
+    );
+    return this;
   }
 
   /**

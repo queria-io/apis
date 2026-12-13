@@ -5,9 +5,10 @@
 //     <queria-marker position="139.767,35.681" title="東京駅">東京駅の丸の内口</queria-marker>
 //   </queria-map>
 //
-// Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo), layers (public data to lay
-// over, such as "zoning,flood"), search (a search box), click (what a click on the ground opens: "profile" for what
-// Queria knows of the point and its area, "nearby" for the places around it).
+// Attributes of queria-map: key, center ("latitude,longitude"), zoom, map-style (light, dark, photo; changing it keeps
+// what is drawn), layers (public data to lay over, such as "zoning,flood"), search (a search box), click (what a click
+// on the ground opens: "profile" for what Queria knows of the point and its area, "nearby" for the places around it),
+// loading ("lazy" makes the map only when it comes near the view, like an img).
 // A queria-marker's text is opened on click.
 import { isClickAction } from "./click.js";
 import { isPublicLayer, Map, type MapStyle } from "./map.js";
@@ -23,14 +24,35 @@ const position = (text: string | null): Position | undefined => {
 };
 
 export class QueriaMapElement extends HTMLElement {
+  static observedAttributes = ["map-style"];
   map?: Map;
   #container?: HTMLElement;
+  #observer?: IntersectionObserver;
 
   connectedCallback(): void {
-    if (this.map) return;
+    if (this.map || this.#observer) return;
     if (!this.style.display) this.style.display = "block";
     if (!this.style.height) this.style.height = "400px";
     this.style.position ||= "relative";
+    if (this.getAttribute("loading") !== "lazy") return this.#create();
+    // A map lower in the page is made when it comes within 400px of the view
+    this.#observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        this.#observer?.disconnect();
+        this.#observer = undefined;
+        this.#create();
+      },
+      { rootMargin: "400px" },
+    );
+    this.#observer.observe(this);
+  }
+
+  attributeChangedCallback(name: string, previous: string | null, value: string | null): void {
+    if (name === "map-style" && previous !== value) this.map?.setStyle((value as MapStyle | null) ?? "light");
+  }
+
+  #create(): void {
     const container = document.createElement("div");
     container.style.cssText = "position:absolute;inset:0";
     this.append(container);
@@ -52,6 +74,8 @@ export class QueriaMapElement extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.#observer?.disconnect();
+    this.#observer = undefined;
     this.map?.remove();
     this.map = undefined;
     // A map moved in the page is made again in a new container
