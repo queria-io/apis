@@ -10,8 +10,10 @@ let
                 Web.Contents(
                     "https://geocoder.queria.io/v1/forward/batch",
                     [
-                        Headers = [#"Content-Type" = "application/json"],
-                        Query = [key = ApiKey],
+                        Headers = [
+                            #"Content-Type" = "application/json",
+                            Authorization = "Bearer " & ApiKey
+                        ],
                         Content = Json.FromValue(
                             [
                                 addresses = batch,

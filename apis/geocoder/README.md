@@ -22,9 +22,9 @@ curl -s -G https://geocoder.queria.io/v1/forward --data-urlencode "address=東�
 
 ## 利用条件
 
-- API キーを `key` のクエリか `Authorization: Bearer` で渡す。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行する。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録する
-- 呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せる。超えると 429 を返す
-- 無効なキーは 401、止めたキーと登録していない Origin からの呼び出しは 403 を返す
+- API キーを `Authorization: Bearer` で渡す。`key` のクエリで渡せるのは、呼び出し元の Origin を登録したブラウザ用のキーだけ。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行する
+- 呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回。超えると 429 を返す
+- キーなしと無効なキーは 401、止めたキーと登録していない Origin からの呼び出しは 403 を返す
 - 結果を公開するときは、レスポンスの `source.attribution` に入っている元データの出典を表示する（[結果の保存と再利用](#結果の保存と再利用)）
 - geocoder.queria.io は、入力された住所と照合の結果を記録し、照合の改善と地域ごとの利用状況の集計に使う。IP アドレスなど、入力した人を特定できる情報は記録しない
 
@@ -134,12 +134,14 @@ API のバージョンは、仕様書の `info.version` と GeoJSON の `result_
 | 400 | `invalid_request` | パラメーターが無いか、形が不正 |
 | 404 | `not_found` | コードがデータに無い、またはパスが無い |
 | 405 | `method_not_allowed` | 使えない HTTP メソッド（`Allow` ヘッダーに使えるものを書く） |
+| 401 | `invalid_key` | キーが無いか、正しくない |
+| 403 | `key_suspended`・`origin_not_allowed` | 止めたキーか、キーに登録していない Origin |
 | 429 | `rate_limited` | 呼び出しの回数が上限を超えた |
-| 502 | `internal` | 住所や境界のデータを読めない |
+| 500 | `internal` | 住所や境界のデータを読めない |
 
 ## 変更履歴
 
-本番に出した変更（API の追加、照合の結果の変化、データのバージョン）は [GitHub Releases](https://github.com/queria-io/geocoder/releases) に書く。
+本番に出した変更（API の追加、照合の結果の変化、データのバージョン）は [GitHub Releases](https://github.com/queria-io/apis/releases) に書く。
 
 ## セルフホスト
 

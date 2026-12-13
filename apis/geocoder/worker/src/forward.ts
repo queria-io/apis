@@ -666,7 +666,7 @@ export class ErrNoCodeTables extends Error {}
 export const codeDeps = async (env: ForwardEnv): Promise<CodeDeps> => {
   const stats = emptyStats();
   const built = await builtFor(env, stats);
-  if (!built.hasCodes) throw new ErrNoCodeTables("code_link と small_area がありません");
+  if (!built.hasCodes) throw new ErrNoCodeTables("code_link and small_area are missing");
   const s = session(built, stats);
   const files = built.files(stats);
   const links = rowsOf<LinkRow, string>(built, "code_link", files);
@@ -691,6 +691,6 @@ export const codeDeps = async (env: ForwardEnv): Promise<CodeDeps> => {
 /** /v1/codes/city/current が読む口。履歴の表が無いバージョンでは ErrNoCodeTables */
 export const cityHistoryOf = async (env: ForwardEnv): Promise<CityHistory> => {
   const h = await (await builtFor(env, emptyStats())).cityHistory();
-  if (h === null) throw new ErrNoCodeTables("city_history がありません");
+  if (h === null) throw new ErrNoCodeTables("city_history is missing");
   return h;
 };

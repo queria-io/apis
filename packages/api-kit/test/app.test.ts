@@ -83,6 +83,27 @@ describe("apiApp", () => {
   });
 });
 
+describe("invalidMessage", () => {
+  it("words invalid input as the API says", async () => {
+    const { createRoute, z } = await import("@hono/zod-openapi");
+    const app = apiApp("t", (issues, path) => `${path}: ${issues.length} bad`);
+    app.openapi(
+      createRoute({
+        method: "get",
+        path: "/q",
+        request: { query: z.object({ n: z.string().regex(/^\d+$/) }) },
+        responses: { 200: { description: "ok" } },
+      }),
+      (c) => c.text("ok"),
+    );
+    const response = await app.request("/q?n=x");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "invalid_request", message: "/q: 1 bad" },
+    });
+  });
+});
+
 describe("cursor", () => {
   const isPage = (v: unknown): v is { offset: number } =>
     typeof v === "object" && v !== null && typeof (v as { offset: unknown }).offset === "number";

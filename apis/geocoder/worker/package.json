@@ -19,6 +19,7 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "@mapbox/vector-tile": "^3.0.0",
+    "@queria-io/api-kit": "workspace:*",
     "@queria-io/fdl": "^0.22.1",
     "hono": "^4.13.14",
     "pbf": "^5.1.2",
