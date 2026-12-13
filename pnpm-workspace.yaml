@@ -2,3 +2,4 @@ packages:
   - apis/*/worker
   - apis/*
   - packages/*
+  - apis/*/js
