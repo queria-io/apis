@@ -1,7 +1,7 @@
 import type { Store } from "@queria-io/fdl";
 import { describe, expect, it } from "vitest";
 
-import { cachedStore } from "../src";
+import { cachedStore, datasetStore, Unavailable } from "../src";
 
 const memoryCache = () => {
   const kept = new Map<string, Response>();
@@ -58,5 +58,48 @@ describe("cachedStore", () => {
       "versions/v1/tables.json",
       "versions/v1/tables.json",
     ]);
+  });
+});
+
+/** 呼ばれた URL とヘッダーを覚え、status を返す fetch */
+const recording = (status: number) => {
+  const calls: { url: string; headers: Headers }[] = [];
+  const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers) });
+    return new Response(status === 200 ? "01a22a7f" : null, { status });
+  };
+  return { calls, fetch };
+};
+
+describe("datasetStore", () => {
+  it("data.queria.io のデータセットの URL を、渡したヘッダーを付けて読む", async () => {
+    const { calls, fetch } = recording(200);
+    const store = datasetStore("queria/places", {
+      fetch,
+      headers: { Authorization: "Bearer qk_test" },
+    });
+    expect(await store.text("refs/heads/main")).toBe("01a22a7f");
+    expect(calls[0]?.url).toBe("https://data.queria.io/datasets/queria/places/refs/heads/main");
+    expect(calls[0]?.headers.get("Authorization")).toBe("Bearer qk_test");
+  });
+
+  it("自分の R2 バケットを渡すと、datasets/<データセット>/ の下を読み、data.queria.io は読まない", async () => {
+    const keys: string[] = [];
+    const bucket = {
+      head: async () => null,
+      get: async (key: string) => {
+        keys.push(key);
+        return { text: async () => "01a22a7f" };
+      },
+    } as unknown as R2Bucket;
+    const store = datasetStore("queria/places", { bucket });
+    expect(await store.text("refs/heads/main")).toBe("01a22a7f");
+    expect(keys).toEqual(["datasets/queria/places/refs/heads/main"]);
+  });
+
+  it.each([401, 403, 429, 503])("%i は Unavailable にする", async (status) => {
+    const { fetch } = recording(status);
+    const store = datasetStore("queria/places", { fetch });
+    await expect(store.range("data/a.parquet", 0, 8)).rejects.toBeInstanceOf(Unavailable);
   });
 });
