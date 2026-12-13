@@ -1,3 +1,4 @@
+import { validator } from "hono/validator";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -27,6 +28,11 @@ const appWith = (service?: KeyService) => {
   app.get("/v1/own", () => {
     throw new ApiError("job_running", "A job is running", 409);
   });
+  app.post(
+    "/v1/json",
+    validator("json", (v) => v),
+    (c) => c.json(c.req.valid("json")),
+  );
   app.get("/v1/down", () => {
     throw new Unavailable("x");
   });
@@ -68,6 +74,12 @@ describe("apiApp", () => {
       error: { code: "internal", message: "Cannot read the data" },
     });
     expect((await call("/v1/none")).status).toBe(404);
+    const bad = await call("/v1/json", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
+    expect(bad.status).toBe(400);
   });
 });
 
