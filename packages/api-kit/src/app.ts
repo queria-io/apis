@@ -2,6 +2,7 @@
 import { OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context, Env } from "hono";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 
 import { ApiError, ERROR_STATUS, type ErrorCode, errorResponse, Unavailable } from "./errors";
 import { checkKey, type KeyService } from "./keys";
@@ -22,6 +23,15 @@ export const SourceSchema = z
 
 export const fail = (code: ErrorCode, message: string): Response =>
   errorResponse(new ApiError(code, message, ERROR_STATUS[code]));
+
+/** Throws the error for the app's onError to answer. For handlers whose responses are typed (app.openapi) */
+export const reject = (
+  code: ErrorCode,
+  message: string,
+  headers?: Record<string, string>,
+): never => {
+  throw new ApiError(code, message, ERROR_STATUS[code], headers);
+};
 
 /** The request's waitUntil. app.request in tests has no ExecutionContext */
 export const waitUntilOf = (c: Context): ((p: Promise<unknown>) => void) | undefined => {
@@ -54,6 +64,9 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(api: string) =
   });
   app.onError((err) => {
     if (err instanceof ApiError) return errorResponse(err);
+    // Hono throws 400 when the body is not JSON, before validation
+    if (err instanceof HTTPException && err.status === 400)
+      return fail("invalid_request", "Cannot read the request body as JSON");
     console.error(err);
     return fail("internal", err instanceof Unavailable ? "Cannot read the data" : "Server error");
   });
