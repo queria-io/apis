@@ -45,6 +45,9 @@ export const waitUntilOf = (c: Context): ((p: Promise<unknown>) => void) | undef
 
 export type ApiBindings = { KEYS?: KeyService };
 
+/** A validation issue: where in the input, and what is wrong */
+export type Issue = { path: readonly PropertyKey[]; message: string };
+
 const tiers = new WeakMap<Request, string>();
 
 /** The tier of the key the request passed (free, pro, ...). "unchecked" without KEYS, undefined outside /v1/* */
@@ -54,12 +57,21 @@ export const tierOf = (c: Context): string | undefined => tiers.get(c.req.raw);
  * A new app for the API `api` (the name in queria-api-keys). Invalid input is invalid_request,
  * ApiError is answered with its code, Unavailable and anything else with internal
  */
-export const apiApp = <E extends Env & { Bindings: ApiBindings }>(api: string) => {
+export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
+  api: string,
+  /** The message for invalid input, if the API words it itself. Defaults to "<path>: <message>" of the first issue */
+  invalidMessage?: (issues: readonly Issue[], path: string) => string,
+) => {
   const app = new OpenAPIHono<E>({
-    defaultHook: (result) => {
+    defaultHook: (result, c) => {
       if (result.success) return undefined;
-      const issue = result.error.issues[0];
-      return fail("invalid_request", `${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`);
+      const { issues } = result.error;
+      const issue = issues[0];
+      return fail(
+        "invalid_request",
+        invalidMessage?.(issues, c.req.path) ??
+          `${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`,
+      );
     },
   });
   app.onError((err) => {
