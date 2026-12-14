@@ -194,17 +194,50 @@ const assetArchive = (source: Datasource, sha256: string): PMTiles => {
   return found;
 };
 
+const SECTION_ZOOM = 6;
+
+type TilesetMetadata = {
+  vector_layers?: unknown;
+  attribution?: string;
+  sections?: Record<string, string>;
+};
+const archiveMetadata = new WeakMap<PMTiles, Promise<TilesetMetadata>>();
+
+function metadataOf(archive: PMTiles): Promise<TilesetMetadata> {
+  const cached = archiveMetadata.get(archive);
+  if (cached) return cached;
+  const metadata = archive.getMetadata().then((value) => (value ?? {}) as TilesetMetadata);
+  archiveMetadata.set(archive, metadata);
+  metadata.catch(() => archiveMetadata.delete(archive));
+  return metadata;
+}
+
 /** Return a tile from a dataset asset. 404 if the sha256 asset is missing */
 async function serveAssetTile(match: RegExpExecArray, source: Datasource): Promise<Response> {
   const [, name, sha256, zs, xs, ys] = match;
   const [z, x, y] = [Number(zs), Number(xs), Number(ys)];
   if (z > MAX_ZOOM || x >= 2 ** z || y >= 2 ** z) return errorResponse(404);
+  let asset = sha256;
   try {
-    const tile = await assetArchive(source, sha256).getZxy(z, x, y);
+    const root = assetArchive(source, sha256);
+    let archive = root;
+    if (z >= SECTION_ZOOM) {
+      const { sections } = await metadataOf(root);
+      if (sections) {
+        const scale = 2 ** (z - SECTION_ZOOM);
+        const section =
+          sections[`${SECTION_ZOOM}/${Math.floor(x / scale)}/${Math.floor(y / scale)}`];
+        if (!section) return tileResponse(new ArrayBuffer(0));
+        if (!/^[a-f0-9]{64}$/.test(section)) throw new Error("Invalid section asset hash");
+        asset = section;
+        archive = assetArchive(source, asset);
+      }
+    }
+    const tile = await archive.getZxy(z, x, y);
     return tileResponse(tile?.data ?? new ArrayBuffer(0));
   } catch (e) {
     if (e instanceof NotFoundError) {
-      assetArchives.delete(sha256);
+      assetArchives.delete(asset);
       return errorResponse(404);
     }
     console.error(`${name}: ${sha256}/${z}/${x}/${y}`, e);
@@ -222,8 +255,7 @@ async function serveTileset(
     const tileset = (await source.tilesets(waitUntil)).get(name);
     if (!tileset) return errorResponse(404);
     const archive = assetArchive(source, tileset.sha256);
-    const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
-    const meta = (metadata ?? {}) as { vector_layers?: unknown; attribution?: string };
+    const [header, meta] = await Promise.all([archive.getHeader(), metadataOf(archive)]);
     const body = {
       tilejson: "3.0.0",
       name,

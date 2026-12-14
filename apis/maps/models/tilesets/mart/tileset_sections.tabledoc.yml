@@ -1,0 +1,23 @@
+$schema: https://tabledoc.queria.io/schemas/table/v1.json
+title:
+  ja: タイルセットの区画
+  en: Tileset sections
+description:
+  ja: 区画分割されたタイルセットの PMTiles を、ズーム 6 の区画ごとに記録します。
+  en: PMTiles archives for each zoom-6 section of a partitioned tileset.
+primary_key: [name, section]
+columns:
+  - name: name
+    title: タイルセット名
+  - name: section
+    title: 区画
+    description: ズーム 6 の XYZ タイル座標を 6/x/y で表します。
+  - name: sha256
+    title: 区画のファイル
+    description: この区画の PMTiles の SHA-256。ファイルはアセットです。
+    asset: true
+  - name: bytes
+    title: バイト数
+  - name: input_summary
+    title: 入力の要約
+    description: 入力のハッシュ、地物数、経緯度の範囲を含む JSON 文字列です。

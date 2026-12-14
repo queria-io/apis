@@ -8,6 +8,8 @@ import { NotFoundError } from "@queria-io/fdl";
 // Only z0-1 cut from the production map (`pmtiles extract … --maxzoom=1`).
 // Tiles have content at only two places: 0/0/0 and 1/1/0 (which includes Japan)
 import fixture from "./fixture.pmtiles";
+import parcelIndex from "./fixture-parcel-index.pmtiles";
+import parcelSection from "./fixture-parcel-section.pmtiles";
 
 const BASE = "https://assets.queria.io/basemap/tiles";
 
@@ -564,4 +566,61 @@ describe("Tiles of dataset assets", () => {
       expect(response.status).toBe(400);
     },
   );
+});
+
+describe("Sectioned tileset assets", () => {
+  // The index points to a one-tile section for 6/32/31, built from a synthetic
+  // parcel straddling longitude 0 by the parcel build test's fixture.
+  const INDEX = "f".repeat(64);
+  const SECTION = "33b447f25781e73af08b9e16e5adaf00818c938554f9c2cc64d4116a3adabb2f";
+  const assets = new Map([
+    [INDEX, parcelIndex],
+    [SECTION, parcelSection],
+  ]);
+  const handler = makeHandler(() => ({
+    store: {
+      text: async () => null,
+      size: async () => null,
+      range: async (key, offset, length) => {
+        const bytes = assets.get(key.replace(/^assets\//, ""));
+        if (!bytes) throw new NotFoundError(key);
+        return bytes.slice(offset, offset + length);
+      },
+    },
+    tilesets: async () => new Map([["parcel", { name: "parcel", sha256: INDEX }]]),
+    extents: async () => ({}),
+  }));
+  const fetchMaps = (path: string) =>
+    handler.fetch(new Request(`https://maps.queria.io/v1/${path}`), env, createExecutionContext());
+
+  it("serves tiles in a listed section by their zoom-6 ancestor", async () => {
+    const partitioned = await fetchMaps(`tiles/parcel/${INDEX}/14/8192/8187.mvt`);
+    expect(partitioned.status).toBe(200);
+    expect(partitioned.headers.get("Cache-Control")).toContain("immutable");
+    const direct = await fetchMaps(`tiles/parcel/${SECTION}/14/8192/8187.mvt`);
+    expect(direct.status).toBe(200);
+    const tile = await partitioned.arrayBuffer();
+    expect(tile.byteLength).toBeGreaterThan(0);
+    expect(tile).toEqual(await direct.arrayBuffer());
+  });
+
+  it("returns an empty tile when the ancestor is absent from the index", async () => {
+    const response = await fetchMaps(`tiles/parcel/${INDEX}/14/8191/8187.mvt`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toContain("immutable");
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("keeps one versioned URL and exposes the index bounds and layer metadata", async () => {
+    const response = await fetchMaps("tilesets/parcel.json");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      tiles: [`https://maps.queria.io/v1/tiles/parcel/${INDEX}/{z}/{x}/{y}.mvt`],
+      bounds: [0, 0.099, 0.001, 0.101],
+      minzoom: 14,
+      maxzoom: 14,
+      vector_layers: [expect.objectContaining({ id: "parcel" })],
+      attribution: expect.stringContaining("Land registry map data"),
+    });
+  });
 });
