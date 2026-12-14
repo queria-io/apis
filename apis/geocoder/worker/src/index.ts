@@ -4,7 +4,6 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // DuckDB もデータベースも使わない。地図用に R2 へ置いた境界の PMTiles から、点の入るタイルを
 // Range で 1 枚だけ読み、点を含む多角形を JS で探す。待機中の費用はかからず、1 回の問い合わせは
 // R2 の読み 1〜2 回と数ミリ秒の計算で済む
-import { logEntry, type RequestLogEntry, type RequestLogEnv, sendLog } from "./request_log";
 import {
   EtagMismatch,
   PMTiles,
@@ -81,7 +80,7 @@ import { emptyIDs, emptyMachiaza, emptySA, type MatchedResult } from "./address"
 import { tryCatchAsync } from "./result";
 import { httpBucket } from "./data/http";
 
-export interface Env extends ForwardEnv, RequestLogEnv, ApiBindings {
+export interface Env extends ForwardEnv, ApiBindings {
   BUCKET: R2Bucket;
   /** R2 の boundaries/ に置いた境界タイルのファイル名 */
   BOUNDARY_TILES_FILE: string;
@@ -883,14 +882,6 @@ const answer = async (
   return results.map((r, i) => [r, extras[i]] as const);
 };
 
-/** 照合の記録を応答の後に送る。記録先が無ければ何もしない。送れなくても応答には響かせない */
-const record = (c: Context<{ Bindings: Env }>, entries: RequestLogEntry[]) => {
-  if (!c.env.REQUEST_LOG_URL) return;
-  c.executionCtx.waitUntil(
-    sendLog(c.env, entries).catch((e: unknown) => console.error("geocoder: log", e)),
-  );
-};
-
 /** 座標を取った点の出典が source の答え */
 const usesSource = (source: string) => (r: MatchedResult) => r.coordinate_source === source;
 const usesIsj = usesSource("isj");
@@ -951,13 +942,8 @@ const forwardOne = async (
   throw r.error;
 };
 
-/** 照合した住所たちを応答の形にし、記録も送る。単発は 1 件、一括は住所の数だけ */
-const forwardItems = async (
-  c: Context<{ Bindings: Env }>,
-  endpoint: string,
-  addresses: readonly string[],
-  options: ForwardOptions,
-) => {
+/** 照合した住所たちを応答の形にする。単発は 1 件、一括は住所の数だけ */
+const forwardItems = async (env: Env, addresses: readonly string[], options: ForwardOptions) => {
   const groups = parseInclude(options.include);
   if (groups === null) return { error: `include takes ${INCLUDES.join(", ")}` } as const;
   const area = areaOf(options.prefecture_code, options.city_code);
@@ -965,27 +951,13 @@ const forwardItems = async (
   // 1 件ずつ照合する。読み口は一括で 1 つにし、同じ市区町村の行は一括の中で 1 回だけ読む
   const answered = await tryCatchAsync(async () => {
     let opened: Promise<Batch> | undefined;
-    const batch = () => (opened ??= openBatch(c.env));
+    const batch = () => (opened ??= openBatch(env));
     const out: (Answered | null)[] = [];
-    for (const a of addresses) out.push(await forwardOne(c.env, batch, a, limit, groups, area));
-    return { pairs: out, version: await dataVersion(c.env) };
+    for (const a of addresses) out.push(await forwardOne(env, batch, a, limit, groups, area));
+    return { pairs: out, version: await dataVersion(env) };
   });
   if (!answered.ok) return { failed: answered.error } as const;
   const { pairs, version } = answered.value;
-  record(
-    c,
-    addresses.flatMap((a, i) =>
-      pairs[i] === null
-        ? []
-        : [
-            logEntry(
-              endpoint,
-              a,
-              (pairs[i] ?? []).map(([r]) => r),
-            ),
-          ],
-    ),
-  );
   const flat = pairs.flatMap((p) => p ?? []);
   return {
     groups,
@@ -1013,7 +985,7 @@ const forwardItems = async (
 
 app.openapi(forwardRoute, async (c) => {
   const { address, format, ...options } = c.req.valid("query");
-  const out = await forwardItems(c, "forward", [address], options);
+  const out = await forwardItems(c.env, [address], options);
   if ("error" in out && out.error !== undefined) return reject("invalid_request", out.error);
   if ("failed" in out) {
     console.error("geocoder: forward", out.failed);
@@ -1189,7 +1161,7 @@ const batch = async (
   addresses: string[],
   options: ForwardOptions,
 ) => {
-  const out = await forwardItems(c, "forward/batch", addresses, options);
+  const out = await forwardItems(c.env, addresses, options);
   if ("error" in out && out.error !== undefined) return reject("invalid_request", out.error);
   if ("failed" in out) {
     console.error("geocoder: batch", out.failed);
