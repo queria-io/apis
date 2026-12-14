@@ -40,6 +40,8 @@ curl -s -G https://geocoder.queria.io/v1/forward --data-urlencode "address=東�
 
 `GET /v1/autocomplete?address=…` は、途中まで書いた住所の続きの候補（都道府県・市区町村・町字・番地）を返す。フォームの住所の入力欄で使う。
 
+任意の `session` を渡せます。同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。値には半角英数字・`_`・`-` の 8〜64 文字を使えます。
+
 ```bash
 curl -s -G https://geocoder.queria.io/v1/autocomplete --data-urlencode "address=東京都千代田区紀尾"
 ```

@@ -53,9 +53,12 @@ describe("keyOf", () => {
 describe("apiApp", () => {
   it("passes the key, where it came from and the API to the check", async () => {
     const seen: unknown[] = [];
-    const res = await appWith(keys({ ok: true, tier: "free" }, seen))("/v1/ok?key=qa_1");
+    const res = await appWith(keys({ ok: true, tier: "free" }, seen))(
+      "/v1/ok?key=qa_1&session=abc-1234",
+    );
     expect(await res.json()).toEqual({ ok: true, tier: "free" });
     expect(seen[0]).toMatchObject({ api: "places", key: "qa_1", place: "query" });
+    expect(seen[0]).not.toHaveProperty("session");
   });
   it("answers a refused key with its code and Retry-After", async () => {
     const res = await appWith(

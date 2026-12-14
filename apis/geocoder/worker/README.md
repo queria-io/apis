@@ -95,6 +95,8 @@ GET /v1/reverse?latitude=35.6812&longitude=139.7671
 GET /v1/autocomplete?address=千代田区紀尾井町&limit=3
 ```
 
+任意の `session` を渡せます。同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。値には半角英数字・`_`・`-` の 8〜64 文字を使えます。
+
 ```json
 {
   "address": "千代田区紀尾井町",
