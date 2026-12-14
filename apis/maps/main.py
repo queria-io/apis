@@ -22,9 +22,12 @@ import subprocess
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import duckdb
 from dbt.cli.main import dbtRunner
+
+from parcel_sections import PARCEL_ZOOM, build_sections, make_index, parse_sections
 
 DATA = Path("data")
 PROTOMAPS = "https://build.protomaps.com"
@@ -522,23 +525,36 @@ def dbt_build() -> None:
             raise SystemExit(f"dbt {args[0]} failed")
 
 
-def published(only: set[str]) -> list[dict]:
-    """The rows of the published version for the tilesets not built this time, and its extents in data/extents.csv.
-    Their files are already assets of the dataset, so fdl push does not upload them again"""
-    con = duckdb.connect()
-    con.sql("INSTALL ducklake; INSTALL httpfs")
-    con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
-    schemas = {r[0] for r in con.sql("SELECT schema_name FROM duckdb_schemas() WHERE database_name = 'maps'").fetchall()}
-    # Versions before the tables were renamed hold main.tiles and main.extents
-    tiles, extents = ("tilesets.tilesets", "tilesets.extents") if "tilesets" in schemas else ("main.tiles", "main.extents")
-    if "boundaries" not in only:
-        con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
-    rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
-    return [
-        {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
-        for n, h, b, d, u in rows.fetchall()
-        if n not in only
-    ]
+def published(only: set[str]) -> tuple[list[dict], list[dict]]:
+    """Read the live rows and copy the extents when boundaries are being carried over."""
+    with duckdb.connect() as con:
+        con.sql("INSTALL ducklake; INSTALL httpfs")
+        con.sql(f"ATTACH 'ducklake:{QUERIA}/maps/metadata.db' AS maps (READ_ONLY)")
+        tables = {
+            (schema, name) for schema, name in con.sql(
+                "SELECT schema_name, table_name FROM duckdb_tables() WHERE database_name = 'maps'"
+            ).fetchall()
+        }
+        # Versions before the tables were renamed hold main.tiles and main.extents.
+        tiles, extents = ("tilesets.tilesets", "tilesets.extents") if ("tilesets", "tilesets") in tables else ("main.tiles", "main.extents")
+        kept = []
+        if only:
+            if "boundaries" not in only:
+                con.sql(f"COPY (SELECT code, west, south, east, north FROM maps.{extents} ORDER BY code) TO '{DATA / 'extents.csv'}' (HEADER)")
+            rows = con.sql(f"SELECT name, sha256, bytes, CAST(source_date AS VARCHAR), source_urls FROM maps.{tiles} ORDER BY name")
+            kept = [
+                {"name": n, "sha256": h, "bytes": b, "source_date": d, "source_urls": u}
+                for n, h, b, d, u in rows.fetchall()
+                if n not in only
+            ]
+        sections = []
+        if ("tilesets", "tileset_sections") in tables:
+            rows = con.sql("SELECT name, section, sha256, bytes, input_summary FROM maps.tilesets.tileset_sections ORDER BY name, section")
+            sections = [
+                {"name": n, "section": s, "sha256": h, "bytes": b, "input_summary": i}
+                for n, s, h, b, i in rows.fetchall()
+            ]
+        return kept, sections
 
 
 # Buildings of Overture (OpenStreetMap, Microsoft ML Buildings and others) with their GERS ID, which every style draws.
@@ -604,24 +620,31 @@ PARCEL_ATTRIBUTION = (
 )
 
 
-def parcels() -> tuple[Path, dict]:
-    """Make the parcel tileset with Address Base Registry IDs and geocoder coverage attributes"""
-    con = duckdb.connect()
-    con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
-    for dataset in PARCEL_DATASETS:
-        con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
-    con.sql("SET geometry_always_xy = true")
-    logger.info("parcel: %s", ", ".join(PARCEL_DATASETS))
-    fgb, out = DATA / "parcel.fgb", DATA / "parcel.pmtiles"
-    con.sql(f"COPY (SELECT * FROM ({PARCEL_SQL}) WHERE NOT ST_IsEmpty(geometry)) TO '{fgb}' (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', GEOMETRY_TYPE 'MULTIPOLYGON')")
-    # Two extra bits of tile detail keep the coordinate resolution of zoom 16 when overzooming from 14.
-    run(
-        "tippecanoe", *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
-        "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION, "-o", str(out), "-Z14", "-z14", "-d14", str(fgb),
-    )  # fmt: skip
-    fgb.unlink()
+PARCEL_FLAGS = [
+    *OVERLAY_TIPPECANOE, "--no-tile-size-limit", "--no-simplification-of-shared-nodes",
+    "-Testimated:bool", "-l", "parcel", "-n", "parcel", "-A", PARCEL_ATTRIBUTION,
+    f"-Z{PARCEL_ZOOM}", f"-z{PARCEL_ZOOM}", "-d14",
+]
+
+
+def parcels(previous: dict[str, dict], selected: set[tuple[int, int]]) -> tuple[dict, list[dict]]:
+    """Build the parcel sections and the metadata PMTiles that references their assets."""
     sources = [f"https://queria.io/datasets/queria/{d}" for d in PARCEL_DATASETS]
-    return out, {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+    info = {"source_date": datetime.now(timezone.utc).date().isoformat(), "source_urls": sources}
+    with duckdb.connect() as con, TemporaryDirectory(prefix="parcel-", dir=DATA) as tmp:
+        con.sql("INSTALL spatial; LOAD spatial; INSTALL ducklake; INSTALL httpfs")
+        con.execute("SET temp_directory = ?", [str(Path(tmp) / "spill")])
+        for dataset in PARCEL_DATASETS:
+            con.sql(f"ATTACH 'ducklake:{QUERIA}/{dataset}/metadata.db' AS {dataset} (READ_ONLY)")
+        con.sql("SET geometry_always_xy = true")
+        work = Path(tmp)
+        sections = build_sections(con, PARCEL_SQL, work, previous, selected, PARCEL_FLAGS, store)
+        tileset = store("parcel", make_index(work, sections, PARCEL_ATTRIBUTION), info)
+    return tileset, sections
+
+
+def write_records(filename: str, rows: list[dict]) -> None:
+    (DATA / filename).write_text("".join(json.dumps(r) + "\n" for r in rows))
 
 
 def main() -> None:
@@ -629,16 +652,31 @@ def main() -> None:
     makers = [
         ("basemap", basemap), ("boundaries", boundaries),
         *((o[0], overlay(*o)) for o in OVERLAYS), *((t[0], dataset_tileset(*t)) for t in DATASET_TILESETS),
-        ("geocoder_coverage", geocoder_coverage), ("building", buildings), ("parcel", parcels),
+        ("geocoder_coverage", geocoder_coverage), ("building", buildings),
     ]  # fmt: skip
-    # MAPS_TILESETS="geocoder_coverage ..." builds only those tilesets and keeps the others as published
+    # MAPS_TILESETS builds only the given tilesets. With MAPS_SECTIONS alone, rebuild only the named parcel sections.
     only = set(os.environ.get("MAPS_TILESETS", "").split())
-    unknown = only - {name for name, _ in makers}
+    unknown = only - ({name for name, _ in makers} | {"parcel"})
     if unknown:
         raise SystemExit(f"MAPS_TILESETS names no tileset: {', '.join(sorted(unknown))}")
-    kept = published(only) if only else []
-    rows = sorted(kept + [store(name, *make()) for name, make in makers if not only or name in only], key=lambda r: r["name"])
-    (DATA / "tiles.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    try:
+        selected = parse_sections(os.environ.get("MAPS_SECTIONS", ""))
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    if selected:
+        only = only or {"parcel"}
+        if "parcel" not in only:
+            raise SystemExit("MAPS_SECTIONS requires parcel in MAPS_TILESETS")
+
+    rows, sections = published(only)
+    rows.extend(store(name, *make()) for name, make in makers if not only or name in only)
+    if not only or "parcel" in only:
+        previous = {row["section"]: row for row in sections if row["name"] == "parcel"}
+        tileset, parcel_sections = parcels(previous, selected)
+        rows.append(tileset)
+        sections = [row for row in sections if row["name"] != "parcel"] + parcel_sections
+    write_records("tiles.jsonl", sorted(rows, key=lambda r: r["name"]))
+    write_records("tile_sections.jsonl", sorted(sections, key=lambda r: (r["name"], r["section"])))
     dbt_build()
 
 

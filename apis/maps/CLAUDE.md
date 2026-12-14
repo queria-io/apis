@@ -14,5 +14,7 @@ Queria Maps。maps.queria.io で地図のスタイル・タイル・フォント
 uv sync
 scripts/build.sh   # タイルセットを作って fdl commit（pmtiles・tippecanoe が要る）
 MAPS_TILESETS=geocoder_coverage scripts/build.sh   # 名前を挙げたタイルセットだけ作り直し、ほかは公開中のものを引き継ぐ
+MAPS_SECTIONS="6/56/25" scripts/build.sh   # 指定した parcel 区画を作り直す
+uv run python -m unittest discover -s tests   # 区画境界と既存アセットの引き継ぎ
 cd worker && pnpm test && pnpm typecheck && pnpm check
 ```
