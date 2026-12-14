@@ -541,7 +541,7 @@ export const geocode = async (
           address,
         )
       ).filter((x) => inArea(x.ids.lg_code));
-  // ログには住所を書かない。読んだ量と時間だけ (住所と結果は src/request_log.ts で別に記録する)
+  // ログには読んだ量と時間だけを書く
   console.log(
     JSON.stringify({
       geocode: true,
