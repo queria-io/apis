@@ -36,7 +36,9 @@ jobs:
       working_directory: apis/geocoder
       # parcel の作成で DuckDB の一時ファイルが 11GB を超え、ランナーのディスクが足りなくなる
       free_disk: true
-      timeout_minutes: 240
+      # 全部のモデルの作り直し (毎月のスケジュール) は 240 分を超える (run 49180240714 が 240 分で打ち切られた)。
+      # GitHub Actions のジョブの上限 360 分の手前まで取る
+      timeout_minutes: 355
       # main への push では、コードが変わったモデルとそれを読むモデルだけを作り直す。
       # 上流の版は apis/geocoder/scripts/pin-upstream.sh で固定しているので、変えていない表は前のビルドのまま正しい
       changed_only: true
