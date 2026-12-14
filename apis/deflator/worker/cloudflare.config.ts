@@ -9,12 +9,11 @@ const compatibilityDate = "2025-12-01";
 const entrypoint = "src/index.ts";
 const DATA_SOURCE = bindings.text("datasets/queria/deflator/");
 const DATA_URL = bindings.text("https://data.queria.io/");
-// 呼び出しのログ (URL に問い合わせが入る) は Workers Logs に残さない。console.log は残る
 const observability = {
-  enabled: true,
-  headSamplingRate: 1,
-  logs: { invocationLogs: false },
-  issues: { enabled: true },
+  enabled: false,
+  logs: { enabled: false },
+  traces: { enabled: false },
+  issues: { enabled: false },
 };
 
 export default defineConfig(({ mode }) => {

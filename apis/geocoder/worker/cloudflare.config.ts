@@ -9,6 +9,12 @@
 import { bindings, defineConfig } from "cf/config";
 
 const compatibilityDate = "2025-12-01";
+const observability = {
+  enabled: false,
+  logs: { enabled: false },
+  traces: { enabled: false },
+  issues: { enabled: false },
+};
 const entrypoint = "src/index.ts";
 // 境界タイルのファイル。新しい境界を使うときは、すべての mode で同じ値に書き換えてデプロイし直す。
 // セルフホストでは、そのファイルをバケットにもコピーする
@@ -36,12 +42,7 @@ export default defineConfig(({ mode }) => {
           entrypoint,
           workersDev: false,
           previewUrls: false,
-          observability: {
-            enabled: true,
-            headSamplingRate: 1,
-            issues: { enabled: true },
-            logs: { invocationLogs: false },
-          },
+          observability,
           domains: ["geocoder.stg.queria.io"],
           env: {
             BOUNDARY_TILES_FILE,
@@ -140,12 +141,7 @@ export default defineConfig(({ mode }) => {
           // 無料で geocoder.queria.io で出す。workers.dev は計測用に残す
           workersDev: true,
           previewUrls: true,
-          observability: {
-            enabled: true,
-            headSamplingRate: 1,
-            issues: { enabled: true },
-            logs: { invocationLogs: false },
-          },
+          observability,
           domains: ["geocoder.queria.io"],
           env: {
             BOUNDARY_TILES_FILE,

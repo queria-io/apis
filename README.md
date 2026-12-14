@@ -28,6 +28,15 @@ pnpm test
 pnpm typecheck
 ```
 
+## 運用指標
+
+公開 API の本番・ステージング Worker では、Workers Logs、Traces、Issues の保存を無効にします。API キーの照合と利用量の集計は既存の仕組みを使います。
+
+- HTTP ステータス別の件数は、ゾーンの `httpRequestsAdaptiveGroups` で対象ホストと `requestSource: "eyeball"` を指定し、`edgeResponseStatus` ごとの `count` を取得します。
+- 処理時間の中央値と 99 パーセンタイルは、アカウントの `workersInvocationsAdaptive` で対象の `scriptName` を指定し、`wallTimeP50` と `wallTimeP99` を取得します。処理時間には Worker が待機した I/O や `waitUntil()` が含まれます。
+
+確認方法は [Cloudflare Workers のメトリクス](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) を参照してください。
+
 ## ライセンス
 
 [Functional Source License 1.1, MIT Future License](LICENSE.md) です。ディレクトリに別のライセンスファイルがある場合は、そのディレクトリにはそちらが適用されます。

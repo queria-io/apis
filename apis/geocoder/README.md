@@ -185,7 +185,6 @@ pnpm self-host
 - 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定される。新しい境界を使うときは、`worker/cloudflare.config.ts` の値を書き換え、そのファイルを同じ手順でバケットに置いてデプロイし直す
 - API キーの照合と回数の上限は付けていない。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかける
 - 入力の住所と座標は Queria に送られない。API の呼び出しで Queria に届く通信はない
-- リクエストのログは記録しない（記録先の secret `REQUEST_LOG_URL`・`REQUEST_LOG_TOKEN` を設定したときだけ記録する）
 
 ## このリポジトリ
 

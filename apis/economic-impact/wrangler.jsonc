@@ -18,12 +18,11 @@
     // API キーの照合と回数の上限 (@queria-io/api-kit)。queria.io の queria-api-keys
     { "binding": "KEYS", "service": "queria-api-keys" },
   ],
-  // 検索語入りの URL を Workers Logs に残さない
   "observability": {
-    "enabled": true,
-    "head_sampling_rate": 1,
-    "issues": { "enabled": true },
-    "logs": { "invocation_logs": false },
+    "enabled": false,
+    "logs": { "enabled": false },
+    "traces": { "enabled": false },
+    "issues": { "enabled": false },
   },
   // stg (economic-impact.stg.queria.io)。キーの照合は queria-api-keys-stg。
   // データは本番と同じ data.queria.io の公開データセットを読むだけ。

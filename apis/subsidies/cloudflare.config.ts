@@ -13,8 +13,12 @@ const JGRANTS_SOURCE = bindings.text("datasets/queria/jgrants/");
 // データセットは data.queria.io を名前で、data-gateway へのサービスバインディングで読む。entrypoint の Internal は
 // Queria の API の Worker 用の入口で、トークンなしで公開データを読める。refs/heads/main が指すバージョンを読む (src/source.ts)
 const GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "Internal" });
-// 呼び出しのログ (URL に検索の条件が入る) は残さない
-const observability = { enabled: true, headSamplingRate: 1, logs: { invocationLogs: false } };
+const observability = {
+  enabled: false,
+  logs: { enabled: false },
+  traces: { enabled: false },
+  issues: { enabled: false },
+};
 
 export default defineConfig(({ mode }) => {
   switch (mode) {

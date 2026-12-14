@@ -6,6 +6,7 @@ on:
     paths:
       - "apis/geocoder/**"
       - "!apis/geocoder/worker/**" # Worker の変更ではデータを作り直さない
+      - "!apis/geocoder/README.md"
       - "!apis/geocoder/integrations/**" # 呼び出し例の変更ではデータを作り直さない
       - "!apis/geocoder/coverage/**" # 照合範囲のデータセットの変更ではジオコーダーのデータを作り直さない
       - "!apis/geocoder/.github/**"

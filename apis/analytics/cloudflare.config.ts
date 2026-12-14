@@ -14,12 +14,11 @@ const STATS_DATASET = bindings.text("queria/area_profile");
 // data.queria.io は同じゾーンの Worker route なので、fetch ではなくサービスバインディングで呼ぶ。
 // entrypoint の Internal は Queria の API の Worker 用の入口で、トークンなしで公開データを読める
 const DATA_GATEWAY = bindings.worker({ worker: "queria-data-gateway", exportName: "Internal" });
-// 呼び出しのログ (URL に地点が入る) は残さない
 const observability = {
-  enabled: true,
-  headSamplingRate: 1,
-  logs: { invocationLogs: false },
-  issues: { enabled: true },
+  enabled: false,
+  logs: { enabled: false },
+  traces: { enabled: false },
+  issues: { enabled: false },
 };
 
 export default defineConfig(({ mode }) => {
