@@ -14,7 +14,14 @@ import {
 } from "pmtiles";
 
 import { createRoute, z } from "@hono/zod-openapi";
-import { type ApiBindings, apiApp, ErrorSchema, type Issue, reject } from "@queria-io/api-kit";
+import {
+  type ApiBindings,
+  apiApp,
+  ErrorSchema,
+  type Issue,
+  reject,
+  SessionSchema,
+} from "@queria-io/api-kit";
 import type { Context } from "hono";
 
 import {
@@ -403,7 +410,9 @@ const invalidMessage = (issues: readonly Issue[], path: string): string => {
 };
 
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
-export const app = apiApp<{ Bindings: Env }>("geocoder", invalidMessage);
+export const app = apiApp<{ Bindings: Env }>("geocoder", invalidMessage, {
+  sessionPaths: ["/v1/autocomplete"],
+});
 
 const nullableStrings = (keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, z.string().nullable()]));
@@ -1317,6 +1326,14 @@ const autocompleteRoute = createRoute({
           param: { name: "address", in: "query", description: "途中まで書いた住所" },
           example: "東京都千代田区紀尾",
         }),
+      session: SessionSchema.openapi({
+        param: {
+          name: "session",
+          in: "query",
+          description:
+            "同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。",
+        },
+      }),
       limit: z
         .string()
         .regex(/^\d+$/)
@@ -1363,7 +1380,7 @@ const autocompleteRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "住所が空か 100 文字を超える、または limit が不正",
+      description: "住所が空か 100 文字を超える、またはクエリパラメータが不正",
     },
     ...KEY_RESPONSES,
     500: {

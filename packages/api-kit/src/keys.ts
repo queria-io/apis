@@ -15,7 +15,7 @@ export type KeyCheck = {
   ip: string | null;
   /** Units to count. Batch endpoints pass the number of rows. 1 if absent */
   units?: number;
-  /** autocomplete session. Calls in one session count once a month */
+  /** Autocomplete session used to group calls for counting */
   session?: string | null;
 };
 
