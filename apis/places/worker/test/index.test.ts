@@ -28,10 +28,10 @@ describe("GET /v1/autocomplete", () => {
     const res = await get("/v1/autocomplete?q=しんじゅく&limit=2");
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      places: { place_id: string; latitude: number; longitude: number }[];
+      results: { place_id: string; latitude: number; longitude: number }[];
       source: { dataset: string; attribution: string };
     };
-    expect(body.places[0]).toEqual({
+    expect(body.results[0]).toEqual({
       place_id: "9e393e15-cdb7-576e-8f7a-667184a7e349",
       name: "新宿駅",
       address: "東京都新宿区",
@@ -57,16 +57,16 @@ describe("GET /v1/autocomplete", () => {
     const near = (await (
       await get("/v1/nearby?latitude=35.69&longitude=139.70&radius=1000")
     ).json()) as {
-      places: { type: string }[];
+      results: { type: string }[];
     };
-    expect(near.places.length).toBeGreaterThan(0);
-    expect(near.places.every((p) => known.has(p.type))).toBe(true);
+    expect(near.results.length).toBeGreaterThan(0);
+    expect(near.results.every((p) => known.has(p.type))).toBe(true);
   });
 
   it("チェーンの略称でも店を引く", async () => {
     const res = await get("/v1/autocomplete?q=すたば");
-    const body = (await res.json()) as { places: { name: string }[] };
-    expect(body.places.map((p) => p.name)).toEqual([
+    const body = (await res.json()) as { results: { name: string }[] };
+    expect(body.results.map((p) => p.name)).toEqual([
       "スターバックス 新宿南口店",
       "スターバックス 京都駅店",
     ]);
@@ -74,21 +74,21 @@ describe("GET /v1/autocomplete", () => {
 
   it("type を繰り返して絞る", async () => {
     const res = await get("/v1/autocomplete?q=新宿&type=machiaza&type=municipality");
-    const body = (await res.json()) as { places: { type: string }[] };
-    expect(body.places.map((s) => s.type)).toEqual(["municipality", "machiaza"]);
+    const body = (await res.json()) as { results: { type: string }[] };
+    expect(body.results.map((s) => s.type)).toEqual(["municipality", "machiaza"]);
   });
 
   it("leaves former municipalities out of search and nearby, but reads one by its ID", async () => {
     const found = (await (await get("/v1/autocomplete?q=筑波町")).json()) as {
-      places: { place_id: string }[];
+      results: { place_id: string }[];
     };
-    expect(found.places.map((p) => p.place_id)).not.toContain(FORMER);
+    expect(found.results.map((p) => p.place_id)).not.toContain(FORMER);
     const near = (await (
       await get("/v1/nearby?latitude=36.22&longitude=140.10&radius=1000")
     ).json()) as {
-      places: { place_id: string }[];
+      results: { place_id: string }[];
     };
-    expect(near.places.map((p) => p.place_id)).not.toContain(FORMER);
+    expect(near.results.map((p) => p.place_id)).not.toContain(FORMER);
     expect((await get(`/v1/places/${FORMER}`)).status).toBe(200);
   });
 
@@ -103,9 +103,9 @@ describe("GET /v1/autocomplete", () => {
 const TOKYO = "55113188-9522-5f6b-bcad-fb0823a1ee14";
 
 describe("ほかの言語の名前", () => {
-  type Body = { places: { place_id: string; name: string }[] };
+  type Body = { results: { place_id: string; name: string }[] };
   const names = async (path: string, headers: Record<string, string> = {}) =>
-    ((await (await app.request(path, { headers }, env)).json()) as Body).places.map((p) => p.name);
+    ((await (await app.request(path, { headers }, env)).json()) as Body).results.map((p) => p.name);
 
   it("英語・韓国語の名前でも引ける", async () => {
     expect(await names("/v1/autocomplete?q=shinjuku%20st", JA)).toContain("新宿駅");
@@ -134,9 +134,9 @@ describe("ほかの言語の名前", () => {
   });
 
   it("英語では所在地もローマ字にし、中国語・韓国語では日本語のまま", async () => {
-    type Places = { places: { name: string; address: string | null }[] };
+    type Places = { results: { name: string; address: string | null }[] };
     const first = async (path: string) =>
-      ((await (await app.request(path, {}, env)).json()) as Places).places[0];
+      ((await (await app.request(path, {}, env)).json()) as Places).results[0];
     expect(await first("/v1/autocomplete?q=しんじゅく&language=en&limit=1")).toMatchObject({
       name: "Shinjuku Station",
       address: "Shinjuku-ku, Tokyo",
@@ -227,18 +227,14 @@ describe("/v1/places", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
   });
 
-  it("batch は渡した順・同じ数で返す", async () => {
-    const res = await post("/v1/places/batch", {
-      place_ids: [TOKYO, "nope-1", TOKYO],
-    });
-    const body = (await res.json()) as {
-      results: ({ place: { name: string } } | { error: { code: string } })[];
-    };
-    expect(body.results.map((r) => ("place" in r ? r.place.name : r.error.code))).toEqual([
-      "東京都",
-      "not_found",
-      "東京都",
-    ]);
+  it("batch は重複や存在しない ID も含め、単件取得と同じ応答を入力順に返す", async () => {
+    const ids = [TOKYO, "nope-1", "station-003766", TOKYO];
+    const res = await post("/v1/places/batch", { place_ids: ids });
+    expect(res.status).toBe(200);
+    const results = await Promise.all(
+      ids.map(async (id) => (await get(`/v1/places/${id}`)).json()),
+    );
+    expect(await res.json()).toEqual({ results, source: expect.any(Object) });
   });
 });
 
@@ -247,6 +243,28 @@ it("仕様書を出す", async () => {
   const spec = (await res.json()) as {
     paths: Record<string, { get?: { parameters: { name: string }[] } }>;
   };
+  expect(spec).toMatchObject({
+    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }],
+    components: {
+      schemas: {
+        AutocompleteResponse: { required: ["results", "source"] },
+        SearchResponse: { required: ["results", "source"] },
+        NearbyResponse: { properties: { results: { type: "array" } } },
+        PlacesBatchResponse: {
+          properties: {
+            results: {
+              items: {
+                anyOf: [
+                  { $ref: "#/components/schemas/PlaceResponse" },
+                  { $ref: "#/components/schemas/Error" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  });
   expect(Object.keys(spec.paths).sort()).toEqual([
     "/v1/autocomplete",
     "/v1/nearby",
@@ -269,27 +287,27 @@ it("仕様書を出す", async () => {
 describe("GET /v1/nearby", () => {
   const near = async (query: string) =>
     (await (await get(`/v1/nearby?${query}`)).json()) as {
-      places: { name: string; distance_m: number }[];
+      results: { name: string; distance_m: number }[];
     };
 
   it("近い順に距離つきで返す", async () => {
     const body = await near("latitude=35.69&longitude=139.70&radius=1000");
-    expect(body.places.map((p) => p.distance_m)).toEqual(
-      body.places.map((p) => p.distance_m).toSorted((a, b) => a - b),
+    expect(body.results.map((p) => p.distance_m)).toEqual(
+      body.results.map((p) => p.distance_m).toSorted((a, b) => a - b),
     );
-    expect(body.places.map((p) => p.name)).toContain("新宿駅");
-    expect(body.places.map((p) => p.name)).toContain("スターバックス 新宿南口店");
+    expect(body.results.map((p) => p.name)).toContain("新宿駅");
+    expect(body.results.map((p) => p.name)).toContain("スターバックス 新宿南口店");
   });
 
   it("種類で絞る", async () => {
     const body = await near("latitude=35.69&longitude=139.70&radius=5000&type=train_station");
-    expect(body.places).toHaveLength(2);
-    expect(body.places.every((p) => p.name.endsWith("駅"))).toBe(true);
+    expect(body.results).toHaveLength(2);
+    expect(body.results.every((p) => p.name.endsWith("駅"))).toBe(true);
   });
 
   it("産業分類の中分類・小分類・細分類で絞る", async () => {
     const names = async (industry: string) =>
-      (await near(`latitude=35.69&longitude=139.70&radius=1000&industry=${industry}`)).places.map(
+      (await near(`latitude=35.69&longitude=139.70&radius=1000&industry=${industry}`)).results.map(
         (p) => p.name,
       );
     expect(await names("7671")).toEqual(["スターバックス 新宿南口店"]);
@@ -302,8 +320,8 @@ describe("GET /v1/nearby", () => {
   it("除く種類を外す", async () => {
     const types = async (query: string) =>
       (
-        (await (await get(`/v1/nearby?${query}`)).json()) as { places: { type: string }[] }
-      ).places.map((p) => p.type);
+        (await (await get(`/v1/nearby?${query}`)).json()) as { results: { type: string }[] }
+      ).results.map((p) => p.type);
     const all = await types("latitude=35.69&longitude=139.70&radius=1000");
     const rest = await types(
       "latitude=35.69&longitude=139.70&radius=1000&exclude_type=train_station",
@@ -314,7 +332,7 @@ describe("GET /v1/nearby", () => {
 
   it("人のいない設備は type で名指ししたときだけ返す", async () => {
     const names = async (path: string) =>
-      ((await (await get(path)).json()) as { places: { name: string }[] }).places.map(
+      ((await (await get(path)).json()) as { results: { name: string }[] }).results.map(
         (p) => p.name,
       );
     const near = (query: string) =>
@@ -328,7 +346,7 @@ describe("GET /v1/nearby", () => {
 
   it("台帳に載っていない地図データだけの飲食店は include_unlisted のときだけ返す", async () => {
     const names = async (path: string) =>
-      ((await (await get(path)).json()) as { places: { name: string }[] }).places.map(
+      ((await (await get(path)).json()) as { results: { name: string }[] }).results.map(
         (p) => p.name,
       );
     const near = (query: string) =>
@@ -349,9 +367,9 @@ describe("GET /v1/nearby", () => {
 
   it("範囲の中の場所だけを返し、広すぎる範囲と lat・lng との併用は 400", async () => {
     const body = await near("bbox=139.695,35.685,139.705,35.695");
-    expect(body.places.length).toBeGreaterThan(0);
+    expect(body.results.length).toBeGreaterThan(0);
     const wide = await near("latitude=35.69&longitude=139.70&radius=1000");
-    expect(body.places.length).toBeLessThanOrEqual(wide.places.length);
+    expect(body.results.length).toBeLessThanOrEqual(wide.results.length);
     expect((await get("/v1/nearby?bbox=139.6,35.6,139.8,35.8")).status).toBe(400);
     expect((await get("/v1/nearby?bbox=139.705,35.685,139.695,35.695")).status).toBe(400);
     expect((await get("/v1/nearby?bbox=139.695,35.685,139.705,35.695&latitude=35.69")).status).toBe(
@@ -360,19 +378,19 @@ describe("GET /v1/nearby", () => {
   });
 
   it("cursor で続きを引く", async () => {
-    const all = (await near("latitude=35.69&longitude=139.70&radius=1000&limit=20")).places;
+    const all = (await near("latitude=35.69&longitude=139.70&radius=1000&limit=20")).results;
     const first = (await (
       await get("/v1/nearby?latitude=35.69&longitude=139.70&radius=1000&limit=1")
     ).json()) as {
-      places: { name: string }[];
+      results: { name: string }[];
       next_cursor: string | null;
     };
-    expect(first.places.map((p) => p.name)).toEqual([all[0]?.name]);
+    expect(first.results.map((p) => p.name)).toEqual([all[0]?.name]);
     expect(first.next_cursor).toEqual(expect.any(String));
     const second = await near(
       `latitude=35.69&longitude=139.70&radius=1000&limit=20&cursor=${first.next_cursor}`,
     );
-    expect(second.places.map((p) => p.name)).toEqual(all.slice(1).map((p) => p.name));
+    expect(second.results.map((p) => p.name)).toEqual(all.slice(1).map((p) => p.name));
     expect((await get("/v1/nearby?latitude=35.69&longitude=139.70&cursor=1")).status).toBe(400);
   });
 
@@ -388,17 +406,17 @@ describe("GET /v1/nearby", () => {
 describe("GET /v1/search", () => {
   it("名前の途中の語の頭からも引く", async () => {
     const res = await get("/v1/search?q=新宿南口");
-    const body = (await res.json()) as { places: { name: string }[] };
-    expect(body.places.map((p) => p.name)).toEqual(["スターバックス 新宿南口店"]);
+    const body = (await res.json()) as { results: { name: string }[] };
+    expect(body.results.map((p) => p.name)).toEqual(["スターバックス 新宿南口店"]);
   });
 
   it("bbox を渡すとその範囲の中から引く", async () => {
     const names = async (bbox: string) =>
       (
         (await (await get(`/v1/search?q=スターバックス&bbox=${bbox}`)).json()) as {
-          places: { name: string }[];
+          results: { name: string }[];
         }
-      ).places.map((p) => p.name);
+      ).results.map((p) => p.name);
     expect(await names("139.695,35.685,139.705,35.695")).toEqual(["スターバックス 新宿南口店"]);
     expect(await names("140.095,36.215,140.105,36.225")).toEqual([]);
     expect(
@@ -414,8 +432,8 @@ describe("GET /v1/search", () => {
     const res = await get(
       "/v1/search?q=スターバックス&latitude=35.69&longitude=139.70&industry=7671",
     );
-    const body = (await res.json()) as { places: { name: string }[] };
-    expect(body.places.map((p) => p.name)).toEqual(["スターバックス 新宿南口店"]);
+    const body = (await res.json()) as { results: { name: string }[] };
+    expect(body.results.map((p) => p.name)).toEqual(["スターバックス 新宿南口店"]);
     expect((await get("/v1/search?q=スターバックス&industry=7671")).status).toBe(400);
   });
 
@@ -435,6 +453,24 @@ describe("GET /v1/search", () => {
 
 describe("API キー", () => {
   const check = () => vi.fn(async () => ({ ok: true, tier: "free" }) as const);
+
+  it("キーなしの呼び出しで照合先が返す 401 を伝える", async () => {
+    const KEYS = {
+      check: vi.fn(
+        async () =>
+          ({
+            ok: false,
+            status: 401,
+            code: "invalid_key",
+            message: "An API key is required",
+          }) as const,
+      ),
+    };
+    const res = await app.request("/v1/search?q=新宿", {}, { ...env, KEYS });
+    expect(KEYS.check).toHaveBeenCalledWith(expect.objectContaining({ key: null }));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: { code: "invalid_key" } });
+  });
 
   it("入力補助の session を照合に渡し、既存のキャッシュヘッダーを返す", async () => {
     const KEYS = { check: check() };

@@ -176,7 +176,7 @@ const photos = (p: PlaceRow) =>
     : [];
 
 /** 1 件の詳細 */
-export const detail = (p: PlaceRow, language: Language = "ja") => ({
+const detail = (p: PlaceRow, language: Language) => ({
   ...suggestion(p, language),
   country: p.country,
   source_type: p.source,
@@ -193,6 +193,11 @@ export const detail = (p: PlaceRow, language: Language = "ja") => ({
   opening_hours: p.opening_hours ?? null,
   wikidata_id: p.wikidata_id ?? null,
   photos: photos(p),
+});
+
+export const placeResponse = (p: PlaceRow, language: Language, version: string) => ({
+  place: detail(p, language),
+  source: sourceOf(version, [p]),
 });
 
 /** まとめて引くときの、無い ID の要素 */

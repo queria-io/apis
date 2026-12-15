@@ -1,6 +1,5 @@
 // Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
-// Without a key they work within the limits for anonymous use.
-import { places, type Suggestion } from "@queria-io/client/places";
+import { places, type Near, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
 
 import type { Position } from "./position.js";
 
@@ -31,14 +30,23 @@ const json = async <T>(res: Response): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
+// The client converts the response keys to camelCase. Check the list before using it.
+const placeResults = <T extends Suggestion>(body: object): T[] => {
+  if (!("results" in body) || !Array.isArray(body.results)) throw new Error("Expected an array of place results");
+  return body.results;
+};
+
 /** Places, stations and addresses for words being typed, nearer ones first when `near` is given */
 export const searchPlaces = async (
   q: string,
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
   const query = near ? { q, latitude: near.latitude, longitude: near.longitude } : { q };
-  return (await places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal })).places;
+  return places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal }).then(placeResults<Suggestion>);
 };
+
+export const nearbyPlaces = (api: ReturnType<typeof places>, query: NearbyQuery): Promise<Near[]> =>
+  api.nearby(query).then(placeResults<Near>);
 
 /** The route through the points in order (2 to 10) */
 export const findRoute = async (points: readonly Position[], { key, mode = "walk" }: { key?: string; mode?: TravelMode } = {}): Promise<Route> => {

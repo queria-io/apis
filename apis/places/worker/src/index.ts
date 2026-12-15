@@ -19,10 +19,10 @@ import {
 import { cacheApiFooterCache, type ParquetFile, readWhere } from "@queria-io/fdl";
 
 import {
-  detail,
   LANGUAGES,
   languageOf,
   notFoundItem,
+  placeResponse,
   type PlaceRow,
   sourceOf,
   suggestion,
@@ -208,7 +208,7 @@ export const makeApp = (load: Load) => {
           content: { "application/json": { schema: ErrorSchema } },
           description: {
             400: "パラメータが不正",
-            401: "API キーが正しくない (invalid_key)",
+            401: "API キーがないか、正しくない (invalid_key)",
             403: "キーが止められている (key_suspended) か、キーに登録していない Origin から呼んだ (origin_not_allowed)",
             404: "その ID の場所が無い",
             429: `リクエストの回数が上限 (${RATE_LIMIT}) を超えた`,
@@ -373,7 +373,7 @@ export const makeApp = (load: Load) => {
         content: {
           "application/json": {
             schema: z
-              .object({ places: z.array(Suggestion), source: Source })
+              .object({ results: z.array(Suggestion), source: Source })
               .openapi("AutocompleteResponse"),
           },
         },
@@ -422,7 +422,7 @@ export const makeApp = (load: Load) => {
     );
     return c.json(
       {
-        places: found.map((p) => suggestion(p, language)),
+        results: found.map((p) => suggestion(p, language)),
         source: sourceOf(version, found),
       },
       200,
@@ -462,7 +462,7 @@ export const makeApp = (load: Load) => {
         content: {
           "application/json": {
             schema: z
-              .object({ places: z.array(Suggestion), source: Source })
+              .object({ results: z.array(Suggestion), source: Source })
               .openapi("SearchResponse"),
           },
         },
@@ -517,7 +517,7 @@ export const makeApp = (load: Load) => {
         limit: limit ?? 10,
       });
       return c.json(
-        { places: places.map((p) => suggestion(p, language)), source: sourceOf(version, places) },
+        { results: places.map((p) => suggestion(p, language)), source: sourceOf(version, places) },
         200,
         CACHED,
       );
@@ -555,7 +555,7 @@ export const makeApp = (load: Load) => {
           );
     return c.json(
       {
-        places: places.map((p) => suggestion(p, language)),
+        results: places.map((p) => suggestion(p, language)),
         source: sourceOf(version, places),
       },
       200,
@@ -607,7 +607,7 @@ export const makeApp = (load: Load) => {
           "application/json": {
             schema: z
               .object({
-                places: z.array(
+                results: z.array(
                   Suggestion.extend({
                     distance_m: z.number().int().openapi({ description: "中心からの距離 (m)" }),
                   }),
@@ -666,7 +666,7 @@ export const makeApp = (load: Load) => {
     const places = found.slice(offset, offset + n);
     return c.json(
       {
-        places: places.map((p) => ({ ...suggestion(p, language), distance_m: p.distance_m })),
+        results: places.map((p) => ({ ...suggestion(p, language), distance_m: p.distance_m })),
         next_cursor:
           found.length > offset + n && offset + n <= MAX_OFFSET
             ? encodeCursor({ offset: offset + n })
@@ -731,6 +731,8 @@ export const makeApp = (load: Load) => {
     c.json({ types: [...PLACE_TYPES] }, 200, { "Cache-Control": "public, max-age=3600" }),
   );
 
+  const PlaceResponse = z.object({ place: Place, source: Source }).openapi("PlaceResponse");
+
   const placeRoute = createRoute({
     method: "get",
     path: "/v1/places/{place_id}",
@@ -752,7 +754,7 @@ export const makeApp = (load: Load) => {
       200: {
         content: {
           "application/json": {
-            schema: z.object({ place: Place, source: Source }).openapi("PlaceResponse"),
+            schema: PlaceResponse,
           },
         },
         description: "場所の詳細",
@@ -767,14 +769,14 @@ export const makeApp = (load: Load) => {
     const { version, tables: t } = await tables(c.env, waitUntilOf(c));
     const p = (await readPlaces(await t.place(), [id])).get(id);
     if (!p) return reject("not_found", "No place has this ID");
-    return c.json({ place: detail(p, language), source: sourceOf(version, [p]) }, 200, CACHED);
+    return c.json(placeResponse(p, language, version), 200, CACHED);
   });
 
   const batchRoute = createRoute({
     method: "post",
     path: "/v1/places/batch",
     summary: "ID から場所の詳細をまとめて返す",
-    description: `ID を 1 回に ${BATCH_MAX} 件まで JSON の place_ids で渡す。結果は渡した ID と同じ順・同じ数で返し、無い ID はその要素を error にする`,
+    description: `ID を 1 回に ${BATCH_MAX} 件まで JSON の place_ids で渡す。results には ID ごとの単件取得と同じ応答を入力順に並べる。各要素は place と source を含み、該当する場所がない場合は error を返す`,
     request: {
       query: z.object({ language: languageParam }),
       body: {
@@ -793,7 +795,7 @@ export const makeApp = (load: Load) => {
           "application/json": {
             schema: z
               .object({
-                results: z.array(z.union([z.object({ place: Place }), ErrorSchema])),
+                results: z.array(z.union([PlaceResponse, ErrorSchema])),
                 source: Source,
               })
               .openapi("PlacesBatchResponse"),
@@ -814,7 +816,7 @@ export const makeApp = (load: Load) => {
       {
         results: ids.map((id) => {
           const p = found.get(id);
-          return p ? { place: detail(p, language) } : notFoundItem();
+          return p ? placeResponse(p, language, version) : notFoundItem();
         }),
         source: sourceOf(version, [...found.values()]),
       },
@@ -834,7 +836,7 @@ export const makeApp = (load: Load) => {
   });
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
-    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }, {}],
+    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }],
     info: {
       title: "Queria Places",
       version: API_VERSION,

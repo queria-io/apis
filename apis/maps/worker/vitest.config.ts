@@ -28,7 +28,7 @@ export default defineConfig({
           PLACES: (request) => {
             const q = new URL(request.url).searchParams.get("q");
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
-            const places =
+            const results =
               q === "東京駅"
                 ? [
                     {
@@ -39,7 +39,7 @@ export default defineConfig({
                     },
                   ]
                 : [];
-            return Response.json({ places });
+            return Response.json({ results });
           },
           // The geocoder answers only an address that places does not have
           GEOCODER: (request) => {
