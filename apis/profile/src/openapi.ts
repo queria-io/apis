@@ -26,8 +26,15 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
   required,
 });
 
+const inputObject = (properties: Record<string, object>) => ({
+  ...object(properties),
+  additionalProperties: false,
+});
+
 const ERRORS = {
-  400: error("入力が不正 (code: invalid_request)。どの項目が悪いかは message に書く"),
+  400: error(
+    "入力が不正 (code: invalid_request)。未定義のクエリパラメータや JSON のキー（入れ子を含む）がある場合も、該当する名前を message に返します。",
+  ),
   401: error("API キーが正しくない (code: invalid_key)"),
   403: error(
     "キーが止められている (code: key_suspended) か、キーに登録していない Origin から呼んだ (code: origin_not_allowed)",
@@ -51,7 +58,9 @@ const batch = (item: string, key: object, max: number, description: string, note
     ...(note ? { description: note } : {}),
     requestBody: {
       required: true,
-      content: { "application/json": { schema: object({ [item]: { ...key, maxItems: max } }) } },
+      content: {
+        "application/json": { schema: inputObject({ [item]: { ...key, maxItems: max } }) },
+      },
     },
     responses: {
       200: json(
@@ -193,11 +202,11 @@ export const openapi = {
       "points",
       {
         type: "array",
-        items: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
+        items: inputObject({ latitude: { type: "number" }, longitude: { type: "number" } }),
       },
       20,
-      "地点の属性 (20 件まで。1 地点でデータを 10 回ほど読むので、地域・法人の 100 件より少ない)",
-      POINT_NOTE,
+      "地点の属性 (20 件まで)",
+      `1 地点につきデータを約 10 回読み込むため、1 回のリクエストは 20 地点までです。${POINT_NOTE}`,
     ),
   },
   security: [{ ApiKeyBearer: [] }, { ApiKeyQuery: [] }],

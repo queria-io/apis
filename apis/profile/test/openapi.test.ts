@@ -30,7 +30,10 @@ describe("仕様書", () => {
     const note = "不動産の重要事項説明や建築確認申請の根拠には使えません";
     expect(spec.info.description).toContain(note);
     expect(spec.paths["/v1/points"].get.description).toContain(note);
-    expect(spec.paths["/v1/points/batch"].post.description).toContain(note);
+    const description = spec.paths["/v1/points/batch"].post.description;
+    expect(description).toContain(note);
+    expect(description).toContain("約 10 回");
+    expect(description).toContain("20 地点");
   });
 
   it("/docs は仕様書を読むページ、/ は /docs へ転送する", async () => {

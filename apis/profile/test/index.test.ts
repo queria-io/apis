@@ -29,6 +29,40 @@ type Profile = {
   source: { dataset: string; version: string; attribution: string };
 };
 
+describe("未定義のパラメータ", () => {
+  it.each([
+    "/areas/08220",
+    "/companies/1180301018771",
+    "/companies/1180301018771/financials?country=JP",
+    "/points?latitude=36&longitude=140",
+  ])("GET %s で未知のクエリを拒否する", async (path) => {
+    const response = await get(`${path}${path.includes("?") ? "&" : "?"}extra=1`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "invalid_request", message: "Unknown parameter: extra" },
+    });
+  });
+
+  const point = { latitude: 36, longitude: 140 };
+  it.each([
+    { path: "/areas/batch?extra=1", body: { codes: ["08220"] } },
+    { path: "/companies/batch", body: { codes: ["1180301018771"], extra: true } },
+    { path: "/points/batch", body: { points: [point], extra: true } },
+    { path: "/points/batch", body: { points: [point, { ...point, extra: true }] } },
+  ])("POST $path で未知のパラメータを拒否する ($body)", async ({ path, body }) => {
+    const response = await post(path, body);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "invalid_request", message: "Unknown parameter: extra" },
+    });
+  });
+
+  it("共通のクエリ key を受け付ける", async () => {
+    expect((await get("/areas/08220?key=test")).status).toBe(200);
+    expect((await post("/areas/batch?key=test", { codes: ["08220"] })).status).toBe(200);
+  });
+});
+
 describe("地域", () => {
   it("市区町村コードで市区町村の指標を返す", async () => {
     const response = await get("/areas/08220");

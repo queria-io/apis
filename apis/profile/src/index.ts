@@ -1,7 +1,14 @@
 // プロファイル API (DESIGN.md)。地域コード・法人番号から、area_profile・company_profile の 1 行を返す。
 // 座標からは、その地点の属性を point_profile から返す。
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
-import { type ApiBindings, apiApp, fail, reject, waitUntilOf } from "@queria-io/api-kit";
+import {
+  type ApiBindings,
+  apiApp,
+  fail,
+  reject,
+  rejectUnknown,
+  waitUntilOf,
+} from "@queria-io/api-kit";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Context } from "hono";
 
@@ -56,13 +63,18 @@ const single = <T extends { code: string }>(
   return c.json(Object.fromEntries(Object.entries(found).filter(([k]) => k !== "code")));
 };
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const POINT_KEYS = ["latitude", "longitude"];
+
 /** 本文の JSON の `name` の配列。無ければ invalid_request */
 const listIn = async (c: C, name: string, shape: string): Promise<unknown[]> => {
+  rejectUnknown(new URL(c.req.url).searchParams, []);
   const body: unknown = await c.req.json().catch(() => null);
-  const list: unknown =
-    body !== null && typeof body === "object" && name in body
-      ? Object.getOwnPropertyDescriptor(body, name)?.value
-      : undefined;
+  if (!isObject(body)) return reject("invalid_request", `The body must be ${shape}`);
+  rejectUnknown(body, [name]);
+  const list = body[name];
   return Array.isArray(list) ? list : reject("invalid_request", `The body must be ${shape}`);
 };
 
@@ -85,11 +97,6 @@ const coordinates = (latitude: unknown, longitude: unknown): Coordinates | null 
     : null;
 };
 
-const field = (v: unknown, name: string): unknown =>
-  v !== null && typeof v === "object" && name in v
-    ? Object.getOwnPropertyDescriptor(v, name)?.value
-    : undefined;
-
 const INVALID_POINT = "Pass latitude and longitude as numbers";
 
 const app = apiApp<AppEnv>("profile");
@@ -110,6 +117,7 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/v1/points", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, POINT_KEYS);
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
   return c.json(await findPoint(envOf(c), p.longitude, p.latitude, c.get("log")));
@@ -120,10 +128,13 @@ app.post("/v1/points/batch", async (c) => {
     await listIn(c, "points", '{"points": [{"latitude": 0, "longitude": 0}]}'),
     MAX_POINT_BATCH,
   );
+  for (const point of list) {
+    if (isObject(point)) rejectUnknown(point, POINT_KEYS);
+  }
   const env = envOf(c);
   const results = await Promise.all(
     list.map((point) => {
-      const p = coordinates(field(point, "latitude"), field(point, "longitude"));
+      const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
       if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
       // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
       return findPoint(env, p.longitude, p.latitude, c.get("log")).catch((e: unknown) => {
@@ -137,6 +148,7 @@ app.post("/v1/points/batch", async (c) => {
 
 /** /v1/companies/{id}/financials?country=&as_of= (src/financials.ts) */
 app.get("/v1/companies/:id/financials", async (c) => {
+  rejectUnknown(new URL(c.req.url).searchParams, ["country", "as_of"]);
   const country = (c.req.query("country") ?? "JP").toUpperCase();
   if (!isCountry(country)) return reject("invalid_request", "country must be JP or US");
   const checked = checkRequest(c.req.param("id"), country, c.req.query("as_of") ?? null);
@@ -165,6 +177,7 @@ for (const [kind, { find, source }] of Object.entries(KINDS)) {
   });
   app.all(`/v1/${kind}/batch`, () => fail("method_not_allowed", "Use POST"));
   app.get(`/v1/${kind}/:code`, async (c) => {
+    rejectUnknown(new URL(c.req.url).searchParams, []);
     const env = envOf(c);
     const index = await loadIndex(storeAt(env), source(env), env.waitUntil);
     const [found] = await find(index, [c.req.param("code")], c.get("log"));

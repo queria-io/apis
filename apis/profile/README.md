@@ -19,10 +19,14 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/co
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/companies/320193/financials?country=US"
 # 100 件までまとめて
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/areas/batch -d '{"codes":["08220","13101"]}'
-# 地点 (緯度・経度)。まとめて引くときは 20 件まで (1 地点でデータを 10 回ほど読むため)
+# 地点 (緯度・経度)
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://profile.queria.io/v1/points?latitude=36.0825&longitude=140.1114"
 curl -H "Authorization: Bearer $QUERIA_API_KEY" -X POST https://profile.queria.io/v1/points/batch -d '{"points":[{"latitude":36.0825,"longitude":140.1114}]}'
 ```
+
+未定義のクエリパラメータや POST の JSON キーがあると、API はリクエスト全体に HTTP 400 (`invalid_request`) を返します。`points` 配列の各地点のキーも検査します。
+
+`POST /v1/points/batch` は 1 地点につきデータを約 10 回読み込むため、1 回のリクエストは 20 地点までです。
 
 API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡せるのは、呼び出し元の Origin を登録したブラウザ用のキーだけです。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。無料のキーで結果を公開するときは、応答の `source.attribution` も表示してください。
 
