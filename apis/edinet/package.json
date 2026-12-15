@@ -1,0 +1,34 @@
+{
+  "name": "edinet-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "self-host": "cf deploy --mode self-host",
+    "deploy": "cf deploy",
+    "deploy:stg": "cf deploy --mode stg",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "oxlint && oxfmt --check .",
+    "fix": "oxlint --fix && oxfmt .",
+    "build": "cf build"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.6.3",
+    "@queria-io/api-kit": "workspace:*",
+    "@queria-io/fdl": "^0.22.1",
+    "hono": "^4.13.14",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261014.1",
+    "cf": "1.1.0",
+    "oxfmt": "^0.73.0",
+    "oxlint": "^1.76.0",
+    "typescript": "^5.7.4",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.163.0"
+  },
+  "packageManager": "pnpm@10.17.1"
+}
