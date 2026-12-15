@@ -7,6 +7,7 @@ import {
   apiApp,
   errorResponse,
   fail,
+  rejectUnknown,
   waitUntilOf,
 } from "@queria-io/api-kit";
 
@@ -25,6 +26,7 @@ export type Env = DataEnv &
     PROFILE?: Fetcher;
   };
 
+const QUERY_NAMES = openapi.paths["/v1/subsidies"].get.parameters.map((param) => param.name);
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 20;
 const STATUSES: readonly Status[] = ["open", "upcoming", "all"];
@@ -75,6 +77,7 @@ type Params = {
 const isStatus = (s: string): s is Status => (STATUSES as readonly string[]).includes(s);
 
 const parse = (params: URLSearchParams): Parsed<Params> => {
+  rejectUnknown(params, QUERY_NAMES);
   const status = params.get("status") || "open";
   if (!isStatus(status)) return invalid("status must be open, upcoming or all");
   const legalEntityNumber = optional(
