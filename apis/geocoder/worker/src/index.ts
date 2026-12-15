@@ -662,7 +662,7 @@ const GeocodeResult = z
     }),
     candidates: z.number().int().openapi({
       description:
-        "照合できた候補の数 (ふつうは 1)。市区町村の候補は人口の多い順、地番の候補は代表点の優先順位の順に並ぶ。limit を増やすと全部を受け取れる",
+        "照合できた候補の数 (ふつうは 1)。市区町村の候補は人口の多い順、地番の候補は代表点の優先順位の順に並ぶ。limit を超える候補も数に含める",
     }),
     score: optional(
       z.number().openapi({ description: "候補の並び順に使う一致の度合い。1 は完全一致" }),
@@ -775,6 +775,10 @@ const cityCodeParam = z
 const areaOf = (prefecture_code?: string, city_code?: string) =>
   city_code?.slice(0, 5) ?? prefecture_code;
 
+const forwardLimitDescription =
+  "一致の度合いが最も高い候補だけを返すため、住所ごとの limit (1〜10) の既定値を 1 件にしています。市区町村名のない住所では、町名から推定して照合する市区町村を最大 10 件に絞るため、limit の上限も 10 件です。";
+const batchSizeDescription = `住所が複数の市区町村に分かれると市区町村ごとに町字の表を読み込むため、1 回に指定できる住所は ${BATCH_MAX} 件まで。`;
+
 const limitParam = z
   .string()
   .regex(/^\d+$/)
@@ -785,8 +789,7 @@ const limitParam = z
     param: {
       name: "limit",
       in: "query",
-      description:
-        "返す候補の数の上限 (1〜10、既定 1)。住所の答えは 1 件目で、ほかの候補は確かめるためのものなので、共通の上限 (20) より小さくする",
+      description: forwardLimitDescription,
     },
     type: "integer",
     example: 1,
@@ -1057,7 +1060,7 @@ app.doc31("/openapi.json", {
       "日本の住所と座標・地域コードを相互に変換する API。",
       [
         "- `GET /v1/forward`: 住所 1 件を座標と地域コードに変換する",
-        `- \`POST /v1/forward/batch\`: 住所を ${BATCH_MAX} 件までまとめて変換する (1 件ごとに市区町村の町字の表を読むので、共通の上限の 100 件より少ない)。結果は住所ごとに \`/v1/forward\` と同じ形`,
+        `- \`POST /v1/forward/batch\`: 住所を ${BATCH_MAX} 件までまとめて変換する。結果は住所ごとに \`/v1/forward\` と同じ形`,
         "- `GET /v1/forward/batch`: POST と同じ一括変換を、住所をクエリに入れて呼ぶ。DuckDB の `read_json` のように URL しか読めないツール向け",
         "- `GET /v1/reverse`: 座標から市区町村・国勢調査の小地域のコードを取得する",
         "- `GET /v1/autocomplete`: 途中まで書いた住所の続きの候補 (都道府県・市区町村・町字・番地) を返す",
@@ -1102,7 +1105,7 @@ const batchRoute = createRoute({
   method: "post",
   path: "/v1/forward/batch",
   summary: "住所をまとめて変換する",
-  description: `住所を 1 回に ${BATCH_MAX} 件まで JSON の addresses で渡す。結果は渡した住所と同じ順・同じ数で返す。回数の上限は 1 回の呼び出しで 1 回と数える`,
+  description: `住所は JSON の addresses で渡す。${batchSizeDescription}結果は渡した住所と同じ順・同じ数で返す。回数の上限は 1 回の呼び出しで 1 回と数える`,
   request: {
     body: {
       content: {
@@ -1116,7 +1119,7 @@ const batchRoute = createRoute({
                 .min(1)
                 .max(10)
                 .optional()
-                .openapi({ description: "/v1/forward と同じ。住所ごとに効く" }),
+                .openapi({ description: forwardLimitDescription }),
               include: z.string().optional().openapi({ description: "/v1/forward と同じ" }),
               prefecture_code: z
                 .string()
@@ -1142,7 +1145,7 @@ const batchGetRoute = createRoute({
   method: "get",
   path: "/v1/forward/batch",
   summary: "住所をまとめて変換する (GET)",
-  description: `POST と同じ一括変換を、住所をクエリに入れて呼ぶ。DuckDB の read_json のように URL しか読めないツール向けで、それ以外は POST を使う。住所は address=…&address=… と繰り返して ${BATCH_MAX} 件まで渡す。URL が長くなりすぎないよう、1 回に 10 件ほどにする。レスポンスは POST と同じ`,
+  description: `POST と同じ一括変換を、住所をクエリに入れて呼ぶ。DuckDB の read_json のように URL しか読めないツール向けで、それ以外は POST を使う。住所は address=…&address=… と繰り返して渡す。${batchSizeDescription}URL が長くなりすぎないよう、1 回に 10 件ほどにする。レスポンスは POST と同じ`,
   request: {
     query: z.object({
       address: z

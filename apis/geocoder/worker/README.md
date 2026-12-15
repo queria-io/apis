@@ -37,7 +37,8 @@ GET /v1/forward?address=東京都千代田区紀尾井町1-3
 
 - `match_level` は住所がどこまで当たったか、`coordinates_level` は座標を取った点の段。番号まで当たってもその点に
   座標が無ければ町字の代表点で埋め、`coordinates_level` が町字の区切り (`larger_section_town`・`chome`・`small_administrative_unit`) になる。どれも代表点で、建物の位置ではない
-- 当たらなければ `results` は空。`limit` (1〜10、既定 1) まで強い順に返す
+- 照合できなければ `results` は空です。一致の度合いが最も高い候補だけを返すため、住所ごとの `limit`（1〜10）の既定値を 1 件にしています。市区町村名のない住所では、町名から推定して照合する市区町村を最大 10 件に絞るため、`limit` の上限も 10 件です。
+- `/v1/forward/batch`（GET・POST）では、住所が複数の市区町村に分かれると市区町村ごとに町字の表を読み込むため、1 回に指定できる住所は 25 件までです。
 - `include` (カンマ区切り): `match` (score)・`structured_address` (住所の区切り)・`ids` (アドレス・ベース・レジストリの ID と、`/v1/codes` に渡せる 13 桁の `street_address_code`)・
   `codes` (都道府県・市区町村コード、郵便番号、地域メッシュ)・`small_area` (国勢調査の小地域コード。境界タイルを 1 枚読む)・
   `evidence` (照合の根拠。座標を取った点の出典と行の鍵、照合した区域と番号、照合で使った段)
