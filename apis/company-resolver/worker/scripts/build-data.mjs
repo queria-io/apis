@@ -173,7 +173,7 @@ for (const entry of await readdir(out, { recursive: true, withFileTypes: true })
 }
 if (count > MAX_FILES) throw new Error(`too many files: ${count}`);
 
-// Worker が応答のヘッダー X-Data-Version で返すバージョン (src/assets.ts の loadVersion)
+// Worker が JSON の source.version と CSV の X-Data-Version で返すバージョン (src/assets.ts の loadVersion)
 await writeFile(
   join(out, "version.json"),
   JSON.stringify({ version: source.version, created_at: source.createdAt }),
