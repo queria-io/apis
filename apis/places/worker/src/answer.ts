@@ -148,30 +148,42 @@ const photos = (p: PlaceRow) =>
           source_url: p.photo_source_url ?? null,
         },
       ]
-    : [];
+    : null;
+
+export const DETAIL_GROUPS = ["contact", "industry", "lines", "photos", "wikidata"] as const;
+type DetailGroup = (typeof DETAIL_GROUPS)[number];
 
 /** 1 件の詳細 */
-const detail = (p: PlaceRow, language: Language) => ({
+const detail = (p: PlaceRow, language: Language, include: readonly DetailGroup[]) => ({
   ...suggestion(p, language),
   country: p.country,
   source_type: p.source,
   source_id: p.source_id,
   reading: p.reading,
   local_government_code: p.local_government_code,
-  lines: p.lines ? p.lines.split("・") : null,
-  phone: p.phone ?? null,
-  websites: p.websites ? p.websites.split(" ") : null,
-  brand: p.brand ?? null,
-  industry_code: p.industry_code ?? null,
-  industry_detail_code: p.industry_detail_code ?? null,
-  industry_detail_name: p.industry_detail_name ?? null,
-  opening_hours: p.opening_hours ?? null,
-  wikidata_id: p.wikidata_id ?? null,
-  photos: photos(p),
+  ...(include.includes("contact") && {
+    phone: p.phone ?? null,
+    websites: p.websites ? p.websites.split(" ") : null,
+    opening_hours: p.opening_hours ?? null,
+  }),
+  ...(include.includes("industry") && {
+    brand: p.brand ?? null,
+    industry_code: p.industry_code ?? null,
+    industry_detail_code: p.industry_detail_code ?? null,
+    industry_detail_name: p.industry_detail_name ?? null,
+  }),
+  ...(include.includes("lines") && { lines: p.lines ? p.lines.split("・") : null }),
+  ...(include.includes("photos") && { photos: photos(p) }),
+  ...(include.includes("wikidata") && { wikidata_id: p.wikidata_id ?? null }),
 });
 
-export const placeResponse = (p: PlaceRow, language: Language, version: string) => ({
-  place: detail(p, language),
+export const placeResponse = (
+  p: PlaceRow,
+  language: Language,
+  version: string,
+  include: readonly DetailGroup[] = [],
+) => ({
+  place: detail(p, language, include),
   source: sourceOf(version, [p]),
 });
 

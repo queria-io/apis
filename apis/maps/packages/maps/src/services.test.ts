@@ -42,9 +42,23 @@ it.each([
   await searchPlaces("東京", { key: "qa_test", near: { latitude: 35.681, longitude: 139.767 } });
   await nearbyPlaces(api, { latitude: 35.681, longitude: 139.767 });
   await placeDetails(api, "station");
+  expect(requests.map((url) => url.searchParams.get("include"))).toEqual([null, null, "contact,industry"]);
   expect(requests.map((url) => [url.pathname, url.searchParams.get("language")])).toEqual([
     ["/v1/autocomplete", expected],
     ["/v1/nearby", expected],
     ["/v1/places/station", expected],
   ]);
+});
+
+it("requests all detail groups for custom place callbacks", async () => {
+  const api = places({
+    key: "qa_test",
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      expect(url.searchParams.get("include")).toBe("contact,industry,lines,photos,wikidata");
+      return Response.json({ place: { name: "東京駅", lines: ["山手線"], photos: null, wikidata_id: null } });
+    },
+  });
+  const { place } = await placeDetails(api, "station", true);
+  expect(place).toEqual({ name: "東京駅", lines: ["山手線"], photos: null, wikidataId: null });
 });

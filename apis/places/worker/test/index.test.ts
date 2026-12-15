@@ -98,8 +98,6 @@ describe("GET /v1/autocomplete", () => {
   });
 });
 
-const TOKYO = "55113188-9522-5f6b-bcad-fb0823a1ee14";
-
 describe("ほかの言語の名前", () => {
   type Body = { results: { place_id: string; name: string }[] };
   const names = async (path: string, headers: Record<string, string> = {}) =>
@@ -151,23 +149,64 @@ describe("ほかの言語の名前", () => {
 });
 
 describe("/v1/places", () => {
-  it("ID から詳細を返す", async () => {
-    const res = await get("/v1/places/9e393e15-cdb7-576e-8f7a-667184a7e349");
-    const body = (await res.json()) as {
-      place: { country: string; source_type: string; source_id: string; lines: string[] };
-    };
-    expect(body.place).toMatchObject({
+  const station = "9e393e15-cdb7-576e-8f7a-667184a7e349";
+  const cafe = "00000000-0000-4000-8000-000000000001";
+  const detailOf = async (id: string, query = "") =>
+    ((await (await get(`/v1/places/${id}${query}`)).json()) as { place: Record<string, unknown> })
+      .place;
+
+  it("既定では場所の基本項目だけを返す", async () => {
+    expect(await detailOf(station)).toEqual({
+      place_id: station,
+      name: "新宿駅",
+      address: "東京都新宿区",
+      latitude: 35.69,
+      longitude: 139.7,
+      kind: "station",
+      type: "train_station",
+      type_label: "駅",
       country: "JP",
       source_type: "station",
       source_id: "003766",
+      reading: null,
+      local_government_code: null,
     });
-    expect(body.place.lines).toEqual(["JR山手線", "小田急小田原線"]);
   });
 
-  it("店の電話・Web サイト・ブランド・産業分類・営業時間・写真を返し、ほかの場所は null", async () => {
-    const detailOf = async (id: string) =>
-      ((await (await get(`/v1/places/${id}`)).json()) as { place: Record<string, unknown> }).place;
-    expect(await detailOf("00000000-0000-4000-8000-000000000001")).toMatchObject({
+  it.each([
+    ["contact", { phone: null, websites: null, opening_hours: null }],
+    [
+      "industry",
+      { brand: null, industry_code: null, industry_detail_code: null, industry_detail_name: null },
+    ],
+    ["lines", { lines: ["JR山手線", "小田急小田原線"] }],
+    ["photos", { photos: null }],
+    ["wikidata", { wikidata_id: null }],
+  ] as const)("include=%s は指定した組だけを追加する", async (group, extra) => {
+    const expected = { ...(await detailOf(station)), ...extra };
+    const query = `?include=${group}`;
+    expect(await detailOf(station, query)).toEqual(expected);
+    const res = await post(`/v1/places/batch${query}`, { place_ids: [station] });
+    expect(await res.json()).toEqual({
+      results: [{ place: expected, source: expect.any(Object) }],
+      source: expect.any(Object),
+    });
+  });
+
+  it("未知の組を含む include は単件でも batch でも 400", async () => {
+    const query = "?include=contact,unknown";
+    for (const res of [
+      await get(`/v1/places/${station}${query}`),
+      await post(`/v1/places/batch${query}`, { place_ids: [station] }),
+    ]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { code: "invalid_request" } });
+    }
+  });
+
+  it("複数の組を同時に指定でき、値がない路線は null になる", async () => {
+    expect(await detailOf(cafe, "?include=contact,industry,lines,photos,wikidata")).toMatchObject({
+      lines: null,
       phone: "03-0000-0000",
       websites: ["https://example.com/a", "https://example.com/b"],
       brand: "スターバックス",
@@ -187,15 +226,6 @@ describe("/v1/places", () => {
           source_url: "https://commons.wikimedia.org/wiki/File:A.jpg",
         },
       ],
-    });
-    expect(await detailOf("9e393e15-cdb7-576e-8f7a-667184a7e349")).toMatchObject({
-      phone: null,
-      websites: null,
-      brand: null,
-      industry_code: null,
-      opening_hours: null,
-      wikidata_id: null,
-      photos: [],
     });
   });
 
@@ -219,15 +249,18 @@ describe("/v1/places", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
   });
 
-  it("batch は重複や存在しない ID も含め、単件取得と同じ応答を入力順に返す", async () => {
-    const ids = [TOKYO, "nope-1", "station-003766", TOKYO];
-    const res = await post("/v1/places/batch", { place_ids: ids });
-    expect(res.status).toBe(200);
-    const results = await Promise.all(
-      ids.map(async (id) => (await get(`/v1/places/${id}`)).json()),
-    );
-    expect(await res.json()).toEqual({ results, source: expect.any(Object) });
-  });
+  it.each(["", "?include=contact,photos&language=en"])(
+    "batch%s は重複や存在しない ID も含め、単件取得と同じ応答を入力順に返す",
+    async (query) => {
+      const ids = [cafe, "nope-1", "station-003766", cafe];
+      const res = await post(`/v1/places/batch${query}`, { place_ids: ids });
+      expect(res.status).toBe(200);
+      const results = await Promise.all(
+        ids.map(async (id) => (await get(`/v1/places/${id}${query}`)).json()),
+      );
+      expect(await res.json()).toEqual({ results, source: expect.any(Object) });
+    },
+  );
 });
 
 it("仕様書を出す", async () => {
@@ -235,6 +268,37 @@ it("仕様書を出す", async () => {
   const spec = (await res.json()) as {
     paths: Record<string, { get?: { parameters: { name: string }[] } }>;
   };
+  const detailOperation = {
+    parameters: expect.arrayContaining([
+      expect.objectContaining({
+        name: "include",
+        in: "query",
+        required: false,
+        schema: expect.objectContaining({ type: "string" }),
+      }),
+    ]),
+    responses: { "400": expect.any(Object) },
+  };
+  expect(spec).toMatchObject({
+    paths: {
+      "/v1/places/{place_id}": { get: detailOperation },
+      "/v1/places/batch": { post: detailOperation },
+    },
+    components: {
+      schemas: {
+        Place: {
+          allOf: expect.arrayContaining([
+            expect.objectContaining({
+              required: ["country", "source_type", "source_id", "reading", "local_government_code"],
+              properties: expect.objectContaining({
+                photos: expect.objectContaining({ type: ["array", "null"] }),
+              }),
+            }),
+          ]),
+        },
+      },
+    },
+  });
   expect(spec).toMatchObject({
     security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }],
     components: {

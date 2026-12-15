@@ -57,8 +57,12 @@ export const searchPlaces = async (
 export const nearbyPlaces = (api: ReturnType<typeof places>, query: Omit<NearbyQuery, "language">): Promise<Near[]> =>
   api.nearby({ ...query, language: pageLanguage() }).then(placeResults<Near>);
 
-export const placeDetails = (api: ReturnType<typeof places>, id: string) =>
-  api.place(id, { language: pageLanguage() });
+/** The built-in card uses contact and brand. Custom renderers and click handlers receive all details. */
+export const placeDetails = (api: ReturnType<typeof places>, id: string, allDetails = false) => {
+  const include = allDetails ? "contact,industry,lines,photos,wikidata" : "contact,industry";
+  const query = { language: pageLanguage(), include };
+  return api.place(id, query);
+};
 
 /** The route through the points in order (2 to 10) */
 export const findRoute = async (points: readonly Position[], { key, mode = "walk" }: { key?: string; mode?: TravelMode } = {}): Promise<Route> => {
