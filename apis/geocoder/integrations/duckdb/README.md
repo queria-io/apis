@@ -8,8 +8,6 @@ CREATE SECRET queria (TYPE http, BEARER_TOKEN 'qa_...', SCOPE 'https://geocoder.
 SELECT * FROM geocode(['東京都千代田区紀尾井町1-3', '東京都千代田区千代田1-1']);
 ```
 
-市区町村を絞り込むには、`SELECT * FROM geocode(['丸の内'], local_government_code := '131016');` のように、2 番目の引数にコードを文字列で指定します。5 桁の市区町村コードと 6 桁の全国地方公共団体コードを指定でき、6 桁の場合は API が検査数字を確認します。
-
 表の列から渡すときは、一覧を変数に入れてから渡す。
 
 ```sql

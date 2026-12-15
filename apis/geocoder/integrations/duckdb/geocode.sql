@@ -9,14 +9,13 @@ LOAD httpfs;
 
 -- 住所の一覧を、10 件ずつの呼び出しの URL にする。渡す住所が 1 つも無いと read_json が落ちるので、
 -- そのときは住所「-」を 1 つ送って、下で外す
-CREATE OR REPLACE MACRO geocode_urls(a, local_government_code := NULL) AS list_transform(
+CREATE OR REPLACE MACRO geocode_urls(a) AS list_transform(
   range(0, len(a), 10),
   i -> 'https://geocoder.queria.io/v1/forward/batch?include=ids,codes,small_area&'
-    || coalesce('local_government_code=' || url_encode(local_government_code) || '&', '')
     || array_to_string(list_transform(a[i + 1:i + 10], x -> 'address=' || url_encode(x)), '&')
 );
 
-CREATE OR REPLACE MACRO geocode(addresses, local_government_code := NULL) AS TABLE
+CREATE OR REPLACE MACRO geocode(addresses) AS TABLE
 SELECT
   item.address,
   item.results[1].full_address AS full_address,
@@ -33,10 +32,7 @@ SELECT
 FROM (
   SELECT unnest(results) AS item
   FROM read_json(
-    geocode_urls(
-      coalesce(nullif(list_distinct(list_filter(addresses, a -> a IS NOT NULL)), []), ['-']),
-      local_government_code
-    ),
+    geocode_urls(coalesce(nullif(list_distinct(list_filter(addresses, a -> a IS NOT NULL)), []), ['-'])),
     columns = {results: 'STRUCT(address VARCHAR, results STRUCT(full_address VARCHAR, latitude DOUBLE, longitude DOUBLE, match_level VARCHAR, coordinates_level VARCHAR, local_government_code VARCHAR, ids STRUCT(street_address_id VARCHAR), codes STRUCT(postal_code VARCHAR), small_area_code VARCHAR, ambiguous BOOLEAN, candidates INTEGER)[])[]'}
   )
 )

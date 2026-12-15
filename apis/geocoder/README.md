@@ -46,7 +46,7 @@ curl -s -G https://geocoder.queria.io/v1/forward --data-urlencode "address=東�
 
 GET ではクエリに、POST では JSON の文字列として指定します。一括変換ではすべての住所に適用します。都道府県だけで絞る場合は `prefecture_code`（2 桁）を指定します。両方を指定すると `local_government_code` を優先します。
 
-`include=codes` で取得する応答の `codes.city_code` は 5 桁です。[DuckDB、Google スプレッドシート、Excel での指定方法](integrations/)も参照してください。
+`include=codes` で取得する応答の `codes.city_code` は 5 桁です。
 
 ## 逆引きで取得する住所と距離
 

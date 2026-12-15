@@ -3,11 +3,10 @@
  * 例: =GEOCODE(A2:A100) で、行ごとに 緯度・経度・照合レベル・市区町村コード・町字 ID・郵便番号・小地域コード・市区町村を推定したか を返す
  *
  * @param {string|string[][]} addresses 住所のセルか範囲
- * @param {string} [localGovernmentCode] 市区町村を絞り込む 5 桁または 6 桁のコード
  * @return 結果の表
  * @customfunction
  */
-function GEOCODE(addresses, localGovernmentCode) {
+function GEOCODE(addresses) {
   const list = (Array.isArray(addresses) ? addresses : [[addresses]]).map((row) =>
     String(row[0] ?? "").trim(),
   );
@@ -15,8 +14,7 @@ function GEOCODE(addresses, localGovernmentCode) {
   const chunks = [];
   for (let i = 0; i < list.length; i += 25) chunks.push(list.slice(i, i + 25));
   // カスタム関数は 30 秒で打ち切られるので、まとめた呼び出しは並べて送る
-  const requests = chunks.map((batch) => request(batch, localGovernmentCode));
-  const responses = requests.length === 0 ? [] : UrlFetchApp.fetchAll(requests);
+  const responses = chunks.length === 0 ? [] : UrlFetchApp.fetchAll(chunks.map(request));
   return responses.flatMap(parse).map(({ results: [r] }) =>
     r === undefined
       ? ["", "", "", "", "", "", "", ""]
@@ -36,7 +34,7 @@ function GEOCODE(addresses, localGovernmentCode) {
 // API キーはスクリプト プロパティ QUERIA_API_KEY に入れる (プロジェクトの設定 > スクリプト プロパティ)
 const API_KEY = PropertiesService.getScriptProperties().getProperty("QUERIA_API_KEY");
 
-function request(addresses, localGovernmentCode) {
+function request(addresses) {
   return {
     url: "https://geocoder.queria.io/v1/forward/batch",
     method: "post",
@@ -44,7 +42,6 @@ function request(addresses, localGovernmentCode) {
     headers: API_KEY ? { Authorization: "Bearer " + API_KEY } : {},
     payload: JSON.stringify({
       addresses,
-      local_government_code: localGovernmentCode == null ? undefined : String(localGovernmentCode),
       include: "ids,codes,small_area",
     }),
     muteHttpExceptions: true,
