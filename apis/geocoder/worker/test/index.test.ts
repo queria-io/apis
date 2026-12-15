@@ -232,6 +232,22 @@ describe("/openapi.json", () => {
     expect(doc.paths["/v1/reverse"].get?.parameters.map((p) => p.name)).not.toContain("session");
   });
 
+  it("逆引きの住所の距離は distance を必須項目にする", async () => {
+    const response = await exports.default.fetch("https://geocoder.test/openapi.json");
+    type AddressSchema = { properties: Record<string, unknown>; required: string[] };
+    const doc = (await response.json()) as {
+      components: { schemas: { ReverseResult: { properties: { address: AddressSchema } } } };
+    };
+    const { properties, required } = doc.components.schemas.ReverseResult.properties.address;
+    expect(properties.distance).toMatchObject({
+      type: "number",
+      description: expect.stringContaining("メートル"),
+    });
+    expect(required).toContain("distance");
+    expect(properties).not.toHaveProperty("distance_m");
+    expect(required).not.toContain("distance_m");
+  });
+
   it("逆引きの latitude・longitude は数値として書く", async () => {
     const response = await exports.default.fetch("https://geocoder.test/openapi.json");
     const doc = (await response.json()) as {

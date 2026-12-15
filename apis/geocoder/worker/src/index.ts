@@ -271,7 +271,7 @@ const ReverseAddress = z
     }),
     latitude: z.number().openapi({ description: "その住所の点の緯度" }),
     longitude: z.number().openapi({ description: "その住所の点の経度" }),
-    distance_m: z.number().openapi({ description: "渡した座標からその点までの距離 (m)" }),
+    distance: z.number().openapi({ description: "指定した座標から住所の点までの距離（メートル）" }),
     street_address_id: z
       .string()
       .openapi({ description: "アドレス・ベース・レジストリの町字 ID (7 桁)" }),

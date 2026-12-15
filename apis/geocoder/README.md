@@ -41,6 +41,10 @@ curl -s -G https://geocoder.queria.io/v1/forward --data-urlencode "address=東�
 - 市区町村名のある住所でも、甲乙丙丁を書かない番号が甲乙丙丁だけ違う複数の地番に当たるとき（「甲288」と「乙288」があって「288」と書いた住所）は、`limit` 件まで候補を返し、`ambiguous` を `true` にする
 - 市区町村名のない住所で `ambiguous` が `true` の結果は、市区町村を推定している。住所の地域がわかっている場合は、`prefecture_code`（都道府県コード 2 桁）か `city_code`（全国地方公共団体コード 5 桁か 6 桁）を付けると、その地域の結果だけを返す
 
+## 逆引きで取得する住所と距離
+
+`GET /v1/reverse` に `latitude`、`longitude` と `include=address` を指定すると、近くの住所を `address` に返します。`address.distance` は、指定した座標からその住所の点までの距離をメートルで表します。近くの住所を取得できない場合は `address` が `null` になります。
+
 ## 住所の入力補助
 
 `GET /v1/autocomplete?address=…` は、途中まで書いた住所の続きの候補（都道府県・市区町村・町字・番地）を返す。フォームの住所の入力欄で使う。
@@ -147,6 +151,8 @@ API のバージョンは、仕様書の `info.version` と GeoJSON の `result_
 | 500 | `internal` | 住所や境界のデータを読めない |
 
 ## 変更履歴
+
+- 未リリース：逆引きの `address.distance_m` を `address.distance` に変更しました。距離の単位は引き続きメートルです。
 
 本番に出した変更（API の追加、照合の結果の変化、データのバージョン）は [GitHub Releases](https://github.com/queria-io/apis/releases) に書く。
 
