@@ -2,6 +2,17 @@
 // (外周は反時計回り、穴は時計回り) にする
 import { type Cell, meshCell, type MultiPolygon } from "@queria-io/routes";
 
+/** 1 次メッシュの緯度は 40 分単位の 2 桁。極付近で対象外の範囲を大量のメッシュに展開しない。 */
+export const outsideMeshLatitudes = (south: number, north: number) =>
+  north < 0 || south >= (100 * 40) / 60;
+
+export const outsideMeshGrid = (area: MultiPolygon) => {
+  const [south, north] = area.coordinates
+    .flat(2)
+    .reduce(([lo, hi], [, lat]) => [Math.min(lo, lat), Math.max(hi, lat)], [Infinity, -Infinity]);
+  return outsideMeshLatitudes(south, north);
+};
+
 type Ring = [number, number][];
 
 /** 地球半径 (m)。queria.io の SQL の関数 trade_area_* (DuckDB の ST_Distance_Sphere) と同じ値 */

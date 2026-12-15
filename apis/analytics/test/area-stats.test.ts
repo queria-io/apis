@@ -62,6 +62,30 @@ const square = (d: number): [number, number][] => [
 ];
 
 describe("GET /v1/stats", () => {
+  it.each(["91", "-90.01", "", "0x10", "abc"])("rejects latitude %s", async (latitude) => {
+    const res = await app.request(`/v1/stats?latitude=${latitude}&longitude=0&radius=500`, {}, env);
+    expect(res.status).toBe(400);
+    expect((await json(res)).error).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringMatching(/^latitude: /),
+    });
+  });
+
+  it("accepts coordinates outside Japan and requires JSON numbers", async () => {
+    expect((await post({ center: { latitude: -90, longitude: 180 }, radius: 500 })).status).toBe(
+      200,
+    );
+    for (const center of [
+      { ...AT, latitude: "35" },
+      { ...AT, longitude: -181 },
+      { ...AT, latitude: 91 },
+    ]) {
+      const res = await post({ center, radius: 500 });
+      expect(res.status).toBe(400);
+      expect((await json(res)).error.code).toBe("invalid_request");
+    }
+  });
+
   it("apportions the census of the meshes a circle covers", async () => {
     const res = await app.request(
       `/v1/stats?latitude=${ORIGIN.lat}&longitude=${ORIGIN.lng}&radius=1000`,
@@ -145,7 +169,7 @@ describe("POST /v1/stats", () => {
           [
             [0, 0],
             [1, 0],
-            [1, 1],
+            [1, 91],
             [0, 0],
           ],
         ],
@@ -167,20 +191,29 @@ describe("POST /v1/stats", () => {
       ...(await loadStats(env)),
       cityMeshes: async (code) => (code === "13212" ? ["5339242211", "5339242212"] : []),
     }));
-    const request = (city_code: string) =>
+    const request = (local_government_code: string) =>
       cityApp.request(
         "/v1/stats",
         {
           method: "POST",
-          body: JSON.stringify({ city_code }),
+          body: JSON.stringify({ local_government_code }),
           headers: { "Content-Type": "application/json" },
         },
         env,
       );
     const body = await json(await request("13212"));
 
-    expect(body.properties.city_code).toBe("13212");
+    expect(body.properties.local_government_code).toBe("13212");
     expect(body.properties.stats.census.population).toBeCloseTo(200, 0);
+    const checked = await json(await request("132128"));
+    expect(checked.properties.local_government_code).toBe("132128");
+    expect(checked.properties.stats).toEqual(body.properties.stats);
+    const invalid = await request("132129");
+    expect(invalid.status).toBe(400);
+    expect((await json(invalid)).error).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringMatching(/^local_government_code: /),
+    });
     expect((await request("99999")).status).toBe(404);
   });
 
