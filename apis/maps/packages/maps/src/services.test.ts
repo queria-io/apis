@@ -1,6 +1,6 @@
 import { places } from "@queria-io/client/places";
 import { afterEach, expect, it, vi } from "vitest";
-import { nearbyPlaces, placeDetails, searchPlaces } from "./services.js";
+import { nearbyPlaces, pageLanguage, placeDetails, searchPlaces } from "./services.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,11 +27,26 @@ it("distinguishes an empty list from a missing list", async () => {
 it.each([
   ["en-US", "ja-JP", "en"],
   ["ja-JP", "en-US", "ja"],
+  ["ko", "ja-JP", "ko"],
+  ["ko-KR", "en-US", "ko"],
+  ["zh-Hans", "en-US", "zh-Hans"],
+  ["zh-Hant", "en-US", "zh-Hant"],
+  ["zh-TW", "en-US", "zh-Hant"],
+  ["zh-HK", "ja-JP", "zh-Hant"],
+  ["zh-MO", "en-US", "zh-Hant"],
+  ["zh", "ja-JP", "zh-Hans"],
+  ["zh-CN", "en-US", "zh-Hans"],
+  ["zh-Hans-TW", "en-US", "zh-Hans"],
+  ["zh-Hant-CN", "en-US", "zh-Hant"],
+  ["fr-FR", "ja-JP", "en"],
+  ["", "ko-KR", "ko"],
+  ["", "zh-tw", "zh-Hant"],
   ["", "en-US", "en"],
   ["", "ja-JP", "ja"],
 ])("uses page lang '%s' or browser language %s for all place requests", async (lang, browser, expected) => {
   vi.stubGlobal("document", { documentElement: { lang } });
   vi.stubGlobal("navigator", { language: browser });
+  expect(pageLanguage()).toBe(expected === "ja" ? "ja" : "en");
   const requests: URL[] = [];
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);

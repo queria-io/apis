@@ -1,5 +1,5 @@
 // Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
-import { places, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
+import { places, type Language, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
 
 import type { Position } from "./position.js";
 
@@ -33,10 +33,17 @@ const json = async <T>(res: Response): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
-/** Use the same language as the search box and place cards. */
-export const pageLanguage = (): "ja" | "en" => {
-  const lang = globalThis.document?.documentElement.lang || globalThis.navigator?.language || "ja";
-  return lang.toLowerCase().startsWith("ja") ? "ja" : "en";
+const languageTag = () => (globalThis.document?.documentElement.lang || globalThis.navigator?.language || "en").toLowerCase();
+
+/** The map controls have Japanese and English labels. */
+export const pageLanguage = (): "ja" | "en" => languageTag().split("-")[0] === "ja" ? "ja" : "en";
+
+/** Places also supports Korean and both Chinese scripts. An explicit script takes precedence over the region. */
+const placeLanguage = (): Language => {
+  const [language, subtag] = languageTag().split("-");
+  if (language === "ja" || language === "ko") return language;
+  if (language !== "zh") return "en";
+  return ["hant", "tw", "hk", "mo"].includes(subtag) ? "zh-Hant" : "zh-Hans";
 };
 
 // The client converts the response keys to camelCase. Check the list before using it.
@@ -50,17 +57,17 @@ export const searchPlaces = async (
   q: string,
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
-  const query = { q, language: pageLanguage(), latitude: near?.latitude, longitude: near?.longitude };
+  const query = { q, language: placeLanguage(), latitude: near?.latitude, longitude: near?.longitude };
   return places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal }).then(placeResults<Suggestion>);
 };
 
 export const nearbyPlaces = (api: ReturnType<typeof places>, query: Omit<NearbyQuery, "language">): Promise<Near[]> =>
-  api.nearby({ ...query, language: pageLanguage() }).then(placeResults<Near>);
+  api.nearby({ ...query, language: placeLanguage() }).then(placeResults<Near>);
 
 /** The built-in card uses contact and brand. Custom renderers and click handlers receive all details. */
 export const placeDetails = (api: ReturnType<typeof places>, id: string, allDetails = false) => {
   const include = allDetails ? "contact,industry,lines,photos,wikidata" : "contact,industry";
-  const query = { language: pageLanguage(), include };
+  const query = { language: placeLanguage(), include };
   return api.place(id, query);
 };
 
