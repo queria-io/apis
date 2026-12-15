@@ -6,16 +6,14 @@ import { fixture } from "./fixture";
 const tables = await fixture();
 const app = makeApp(async () => ({ version: "places-20261130-test", tables }));
 const env = { DATASET: "" };
-/** 既定の言語は en なので、日本語の名前を確かめるテストは Accept-Language: ja で呼ぶ */
-const JA = { "Accept-Language": "ja" };
-const get = (path: string) => app.request(path, { headers: JA }, env);
+const get = (path: string) => app.request(path, {}, env);
 const post = (path: string, body: unknown) =>
   app.request(
     path,
     {
       method: "POST",
       body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json", ...JA },
+      headers: { "Content-Type": "application/json" },
     },
     env,
   );
@@ -108,8 +106,8 @@ describe("ほかの言語の名前", () => {
     ((await (await app.request(path, { headers }, env)).json()) as Body).results.map((p) => p.name);
 
   it("英語・韓国語の名前でも引ける", async () => {
-    expect(await names("/v1/autocomplete?q=shinjuku%20st", JA)).toContain("新宿駅");
-    expect(await names("/v1/autocomplete?q=신주쿠", JA)).toContain("新宿駅");
+    expect(await names("/v1/autocomplete?q=shinjuku%20st")).toContain("新宿駅");
+    expect(await names("/v1/autocomplete?q=신주쿠")).toContain("新宿駅");
   });
 
   it("language で名前の言語を選び、その言語の名前が無い場所は日本語の名前を返す", async () => {
@@ -118,19 +116,13 @@ describe("ほかの言語の名前", () => {
     expect(found).toContain("新宿三丁目駅");
   });
 
-  it("language が無ければ Accept-Language に合わせ、それも無ければ英語", async () => {
-    expect(
-      await names("/v1/autocomplete?q=しんじゅく&limit=1", { "Accept-Language": "ko-KR,ko;q=0.9" }),
-    ).toEqual(["신주쿠역"]);
-    expect(
-      await names("/v1/autocomplete?q=しんじゅく&limit=1", {
-        "Accept-Language": "zh-TW;q=0.5, fr",
-      }),
-    ).toEqual(["新宿站"]);
-    expect(
-      await names("/v1/autocomplete?q=しんじゅく&limit=1", { "Accept-Language": "ja" }),
-    ).toEqual(["新宿駅"]);
-    expect(await names("/v1/autocomplete?q=しんじゅく&limit=1")).toEqual(["Shinjuku Station"]);
+  it("language の既定は ja で、Accept-Language は参照しない", async () => {
+    const path = "/v1/autocomplete?q=しんじゅく&limit=1";
+    const headers = { "Accept-Language": "en-US,en;q=0.9" };
+    expect(await names(path)).toEqual(["新宿駅"]);
+    expect(await names(path, headers)).toEqual(["新宿駅"]);
+    expect(await names(`${path}&language=ko`, headers)).toEqual(["신주쿠역"]);
+    expect(await names(`${path}&language=zh-Hant`, headers)).toEqual(["新宿站"]);
   });
 
   it("英語では所在地もローマ字にし、中国語・韓国語では日本語のまま", async () => {
@@ -144,13 +136,13 @@ describe("ほかの言語の名前", () => {
     expect((await first("/v1/autocomplete?q=しんじゅく&language=ko&limit=1")).address).toBe(
       "東京都新宿区",
     );
-    expect(await names("/v1/autocomplete?q=shinjuku%20tokyo", JA)).toContain("新宿駅");
+    expect(await names("/v1/autocomplete?q=shinjuku%20tokyo")).toContain("新宿駅");
   });
 
   it("詳細も language の名前を返す", async () => {
     const res = await get("/v1/places/9e393e15-cdb7-576e-8f7a-667184a7e349?language=zh-Hans");
     expect(((await res.json()) as { place: { name: string } }).place.name).toBe("新宿站");
-    expect(res.headers.get("Vary")).toBe("Accept-Language");
+    expect(res.headers.get("Vary")).toBeNull();
   });
 
   it("対応していない言語は 400", async () => {
@@ -273,6 +265,13 @@ it("仕様書を出す", async () => {
     "/v1/search",
     "/v1/types",
   ]);
+  expect(spec.paths["/v1/autocomplete"].get?.parameters).toContainEqual(
+    expect.objectContaining({
+      name: "language",
+      required: false,
+      schema: expect.objectContaining({ default: "ja" }),
+    }),
+  );
   expect(spec.paths["/v1/autocomplete"].get?.parameters).toContainEqual(
     expect.objectContaining({
       name: "session",
@@ -477,7 +476,7 @@ describe("API キー", () => {
     const res = await app.request("/v1/autocomplete?q=新宿&session=abc-1234", {}, { ...env, KEYS });
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
-    expect(res.headers.get("Vary")).toBe("Accept-Language");
+    expect(res.headers.get("Vary")).toBeNull();
     expect(KEYS.check).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ api: "places", session: "abc-1234" }),
     );

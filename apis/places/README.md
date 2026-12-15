@@ -25,6 +25,8 @@ curl -s -H "Authorization: Bearer $QUERIA_API_KEY" "https://places.queria.io/v1/
 
 `/v1/autocomplete`・`/v1/search`・`/v1/nearby` は場所の一覧を `results` 配列で返します。件数は `limit` で指定します（既定 10 件、上限 20 件）。
 
+検索結果と場所の詳細（batch を含む）の名前は、クエリの `language` で指定した言語で返します。指定できる言語タグ（BCP 47）は `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko` です。省略した場合や指定した言語の名前がない場合は日本語で返します。`Accept-Language` ヘッダーは参照しません。
+
 `POST /v1/places/batch` は、`place_ids` の順に単件取得と同じ応答を `results` 配列に並べます。各要素には `place` と `source` が入り、該当する場所がない場合は `error` が入ります。応答全体の `source` には取得できた場所の出典をまとめます。
 
 `/v1/autocomplete`・`/v1/search`・`/v1/nearby` の `type`（この種類だけ）と `exclude_type`（この種類を除く）は、`type=cafe&type=restaurant` のように繰り返して複数の種類を渡せます。人のいない設備（自動販売機・ATM・駐車場・宅配ロッカー・証明写真機など、`/v1/types` の `unattended` が true の種類）は、`type` で名指ししたときだけ返します（`type=atm`）。食品営業許可の台帳がある市区町村で台帳に載っていない、地図データだけの飲食店（閉店や重複が多い）は、`include_unlisted=true` を渡したときだけ返します。

@@ -20,7 +20,6 @@ import { cacheApiFooterCache, type ParquetFile, readWhere } from "@queria-io/fdl
 
 import {
   LANGUAGES,
-  languageOf,
   notFoundItem,
   placeResponse,
   type PlaceRow,
@@ -309,17 +308,16 @@ export const makeApp = (load: Load) => {
 
   const languageParam = z
     .enum(LANGUAGES)
-    .optional()
+    .default("ja")
     .openapi({
       param: { name: "language", in: "query" },
       example: "en",
       description:
-        "名前を返す言語 (ja・en・zh-Hans・zh-Hant・ko)。省くと Accept-Language に合わせ、それも無ければ en。" +
+        "名前を返す言語 (BCP 47: ja・en・zh-Hans・zh-Hant・ko)。既定は ja。Accept-Language は参照しない。" +
         "ja のほかは Wikidata の名前で、その言語の名前が無い場所は日本語の名前を返す。入力はどの言語でも引ける",
     } as never);
 
-  /** 言語で答えが変わるので、キャッシュは Accept-Language ごとに分ける */
-  const CACHED = { "Cache-Control": "public, max-age=300", Vary: "Accept-Language" };
+  const CACHED = { "Cache-Control": "public, max-age=300" };
 
   const limitParam = (fallback: number) =>
     z
@@ -392,8 +390,8 @@ export const makeApp = (load: Load) => {
       exclude_type: exclude,
       include_unlisted: includeUnlisted,
       limit,
+      language,
     } = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
     if ((lat === undefined) !== (lng === undefined)) {
       return reject("invalid_request", "Pass both latitude and longitude");
     }
@@ -483,8 +481,8 @@ export const makeApp = (load: Load) => {
       include_unlisted: includeUnlisted,
       industry,
       limit,
+      language,
     } = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
     if ((lat === undefined) !== (lng === undefined)) {
       return reject("invalid_request", "Pass both latitude and longitude");
     }
@@ -628,8 +626,7 @@ export const makeApp = (load: Load) => {
 
   app.openapi(nearbyRoute, async (c) => {
     const q = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
-    const { latitude: lat, longitude: lng, bbox, type, industry } = q;
+    const { latitude: lat, longitude: lng, bbox, type, industry, language } = q;
     if (bbox !== undefined && (lat !== undefined || lng !== undefined || q.radius !== undefined)) {
       return reject("invalid_request", "Pass latitude, longitude and radius, or bbox, not both");
     }
@@ -765,7 +762,7 @@ export const makeApp = (load: Load) => {
 
   app.openapi(placeRoute, async (c) => {
     const id = await currentPlaceId(c.req.valid("param").place_id);
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
+    const { language } = c.req.valid("query");
     const { version, tables: t } = await tables(c.env, waitUntilOf(c));
     const p = (await readPlaces(await t.place(), [id])).get(id);
     if (!p) return reject("not_found", "No place has this ID");
@@ -809,7 +806,7 @@ export const makeApp = (load: Load) => {
 
   app.openapi(batchRoute, async (c) => {
     const ids = await Promise.all(c.req.valid("json").place_ids.map(currentPlaceId));
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
+    const { language } = c.req.valid("query");
     const { version, tables: t } = await tables(c.env, waitUntilOf(c));
     const found = await readPlaces(await t.place(), [...new Set(ids)]);
     return c.json(
