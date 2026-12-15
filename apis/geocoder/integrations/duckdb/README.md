@@ -1,6 +1,6 @@
 # DuckDB
 
-[`geocode.sql`](geocode.sql) を流すと、住所の一覧を受け取るテーブルマクロ `geocode` ができる。キーは先に HTTP のシークレットに入れる。キーは `Authorization: Bearer` で送られ、URL には載らない。キーは [queria.io の設定の「キー」](https://queria.io/settings/keys) でログインし、「プログラム・CI・CLIから使う」を選んで発行する。
+[`geocode.sql`](geocode.sql) を流すと、住所の一覧を受け取るテーブルマクロ `geocode` ができる。キーは先に HTTP のシークレットに入れる。キーは `Authorization: Bearer` で送られ、URL には載らない。キーは [queria.io の設定の「キー」](https://queria.io/settings/keys) でログインし、「秘密キー」を選んで発行する。
 
 ```sql
 CREATE SECRET queria (TYPE http, BEARER_TOKEN 'qk_...', SCOPE 'https://geocoder.queria.io/');
