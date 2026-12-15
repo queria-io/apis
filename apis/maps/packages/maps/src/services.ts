@@ -13,10 +13,19 @@ export type Place = Suggestion;
 export type TravelMode = "walk" | "car";
 
 /** A route: the line along the roads, with its time and length */
-export type Route = GeoJSON.Feature<GeoJSON.LineString, { mode: TravelMode; minutes: number; distance_m: number }>;
+export type Route = GeoJSON.Feature<GeoJSON.LineString, {
+  mode: TravelMode;
+  minutes: number;
+  /** Total road distance in meters */
+  distance: number;
+  /** Each leg's travel time, road distance in meters and number of coordinates */
+  legs: { minutes: number; distance: number; coordinates: number }[];
+  /** Positions on the road, with the straight-line distance from each input in meters */
+  points: ((Position & { snap_distance: number }) | null)[];
+}>;
 
-/** The area reachable within some minutes */
-export type Isochrone = GeoJSON.Feature<GeoJSON.MultiPolygon, { mode: TravelMode; minutes: number }>;
+/** The area reachable within some minutes, with grid spacing in meters */
+export type Isochrone = GeoJSON.Feature<GeoJSON.MultiPolygon, { mode: TravelMode; minutes: number; spacing: number }>;
 
 const withKey = (url: URL, key?: string): URL => {
   if (key) url.searchParams.set("key", key);
