@@ -32,8 +32,35 @@ describe("仕様書", () => {
     expect(spec.paths["/v1/points"].get.description).toContain(note);
     const description = spec.paths["/v1/points/batch"].post.description;
     expect(description).toContain(note);
-    expect(description).toContain("約 10 回");
-    expect(description).toContain("20 地点");
+    expect(description).toContain("15〜16 回");
+    expect(description).toContain("50 地点");
+  });
+
+  it("地点の include は任意で、バッチは全地点に共通の指定を受ける", async () => {
+    const spec = await (
+      await get("/openapi.json")
+    ).json<{
+      paths: {
+        "/v1/points": { get: { parameters: { name: string }[] } };
+        "/v1/points/batch": {
+          post: { requestBody: { content: { "application/json": { schema: unknown } } } };
+        };
+      };
+      components: { schemas: { Point: unknown } };
+    }>();
+    expect(spec.paths["/v1/points"].get.parameters).toContainEqual(
+      expect.objectContaining({ name: "include" }),
+    );
+    expect(
+      spec.paths["/v1/points/batch"].post.requestBody.content["application/json"].schema,
+    ).toMatchObject({
+      required: ["points"],
+      properties: { points: { maxItems: 50 }, include: { type: "string" } },
+    });
+    expect(spec.components.schemas.Point).toMatchObject({
+      required: ["point", "use_district", "inundation", "elevation", "source"],
+      properties: { inundation: { required: ["flood"] } },
+    });
   });
 
   it("/docs は仕様書を読むページ、/ は /docs へ転送する", async () => {

@@ -45,6 +45,7 @@ export const readProfile = async (position: Position, { area: code = null, city:
   const pointUrl = new URL(`${PROFILE_ORIGIN}/v1/points`);
   pointUrl.searchParams.set("latitude", String(position.latitude));
   pointUrl.searchParams.set("longitude", String(position.longitude));
+  pointUrl.searchParams.set("include", "pluvial_flood,storm_surge,tsunami,landslide,liquefaction");
   // An area profile does not have (a new or merged small area) is left out rather than failing the card
   const areaOf = (c: string | null) => (c ? read<AreaProfile>(new URL(`${PROFILE_ORIGIN}/v1/areas/${c}`), key).catch(() => null) : Promise.resolve(null));
   const [point, area, city] = await Promise.all([read<PointProfile>(pointUrl, key), areaOf(code), areaOf(cityCode)]);

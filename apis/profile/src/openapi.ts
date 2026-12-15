@@ -1,6 +1,7 @@
 // 仕様書 (/openapi.json) と、それを人が読める形で出すページ (/docs)。応答の形を変えたら、ここも同じ PR で直す
 // (test/openapi.test.ts が、経路と仕様書のパスがそろっていることを確かめる)。指標の名前は src/indicators.ts から作る
 import { COUNTRIES, ITEMS } from "./financials";
+import { MAX_POINT_BATCH, POINT_GROUPS } from "./point-options";
 import { CITY, COMPANY, type Indicator, SMALL } from "./indicators";
 
 /** API のバージョン。1.0.0 より前は互換性を約束しない */
@@ -8,7 +9,13 @@ export const API_VERSION = "0.1.0";
 
 /** 地点の属性の使い方の注意。仕様書の全体の説明と /v1/points・/v1/points/batch の説明に書く */
 const POINT_NOTE =
-  "区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
+  "既定では用途地域・洪水・標高を返します。include で指定した項目は値がない場合も value を null にして返します。区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。";
+
+const pointIncludeSchema = {
+  type: "string",
+  description: `追加する項目をカンマ区切りで指定します（${POINT_GROUPS.join("、")}）。未定義の名前は 400 invalid_request になります。`,
+  example: "storm_surge,landslide",
+};
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const nullable = (type: string, description?: string) => ({
@@ -26,8 +33,8 @@ const object = (properties: Record<string, object>, required = Object.keys(prope
   required,
 });
 
-const inputObject = (properties: Record<string, object>) => ({
-  ...object(properties),
+const inputObject = (properties: Record<string, object>, required?: string[]) => ({
+  ...object(properties, required),
   additionalProperties: false,
 });
 
@@ -59,12 +66,36 @@ const batch = (item: string, key: object, max: number, description: string, note
     requestBody: {
       required: true,
       content: {
-        "application/json": { schema: inputObject({ [item]: { ...key, maxItems: max } }) },
+        "application/json": {
+          schema: inputObject(
+            {
+              [item]: { ...key, maxItems: max },
+              ...(item === "points" && { include: pointIncludeSchema }),
+            },
+            [item],
+          ),
+        },
       },
     },
     responses: {
       200: json(
-        object({ results: { type: "array", items: { type: "object" } } }),
+        object({
+          results: {
+            type: "array",
+            items:
+              item === "points"
+                ? {
+                    oneOf: [
+                      ref("Point"),
+                      object({
+                        point: {},
+                        error: object({ code: { type: "string" }, message: { type: "string" } }),
+                      }),
+                    ],
+                  }
+                : { type: "object" },
+          },
+        }),
         "入力の順の配列。見つからないキーは error を持つ要素になる",
       ),
       ...ERRORS,
@@ -114,7 +145,7 @@ export const openapi = {
     title: "Queria Profile API",
     version: API_VERSION,
     description:
-      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、その地点の用途地域・浸水想定区域・土砂災害警戒区域・液状化の傾向を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
+      "地域コードか法人番号を渡すと、その地域・法人のよく使う指標を返します。座標を渡すと、既定で用途地域・洪水・標高を返します。値ごとに時点 (as_of) と元のテーブル (source) を付けます。API キーを Authorization: Bearer で渡してください (key のクエリは Origin を登録したブラウザ用のキーだけ)。キーは queria.io の設定 (https://queria.io/settings/developer-keys) でログインして発行します。無料のキーで結果を公開するときは source.attribution を一緒に表示してください。地点の属性の区域の範囲は概ねの位置で、不動産の重要事項説明や建築確認申請の根拠には使えません。",
   },
   servers: [{ url: "https://profile.queria.io" }],
   paths: {
@@ -194,7 +225,11 @@ export const openapi = {
       get: {
         summary: "地点の属性",
         description: POINT_NOTE,
-        parameters: [coordinate("latitude", "緯度", 90), coordinate("longitude", "経度", 180)],
+        parameters: [
+          coordinate("latitude", "緯度", 90),
+          coordinate("longitude", "経度", 180),
+          { name: "include", in: "query", schema: pointIncludeSchema },
+        ],
         responses: { 200: json(ref("Point"), "地点の属性"), ...ERRORS },
       },
     },
@@ -204,9 +239,9 @@ export const openapi = {
         type: "array",
         items: inputObject({ latitude: { type: "number" }, longitude: { type: "number" } }),
       },
-      20,
-      "地点の属性 (20 件まで)",
-      `1 地点につきデータを約 10 回読み込むため、1 回のリクエストは 20 地点までです。${POINT_NOTE}`,
+      MAX_POINT_BATCH,
+      `地点の属性 (${MAX_POINT_BATCH} 件まで)`,
+      `include は JSON のトップレベルで全地点に共通です。上限は指定にかかわらず ${MAX_POINT_BATCH} 地点です。テストの 4 地点でキャッシュがないときの読み取りは 1 地点あたり既定で 15〜16 回、全指定で 20〜27 回でした。全指定で 1 地点 7 ファイルのフッターを毎回照合・保存すると ${MAX_POINT_BATCH} 地点で ${MAX_POINT_BATCH * 7 * 2} 回となり、Workers Paid の Cache API 上限（1 リクエスト 1,000 回）に余裕を残せます。${POINT_NOTE}`,
     ),
   },
   security: [{ ApiKeyBearer: [] }, { ApiKeyQuery: [] }],
@@ -324,41 +359,47 @@ export const openapi = {
         },
         source: ref("Source"),
       }),
-      Point: object({
-        point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
-        use_district: item({
-          oneOf: [
-            { type: "null" },
-            object({
-              use_district: { type: "string" },
-              use_district_code: { type: "integer" },
-              floor_area_ratio: nullable("number"),
-              building_coverage_ratio: nullable("number"),
-            }),
-          ],
-        }),
-        inundation: object({
-          flood: item({ oneOf: [{ type: "null" }, depth] }),
-          pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
-          storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
-          tsunami: item({ oneOf: [{ type: "null" }, depth] }),
-        }),
-        landslide: item({ type: "array", items: { type: "object" } }),
-        liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
-        elevation: item({
-          oneOf: [
-            { type: "null" },
-            object({
-              elevation_m: {
-                type: "number",
-                description:
-                  "点を含む約 10m の画素の標高 (m)。国土地理院の標高タイル (DEM10B) の値を補間せずに返す",
-              },
-            }),
-          ],
-        }),
-        source: ref("Source"),
-      }),
+      Point: object(
+        {
+          point: object({ latitude: { type: "number" }, longitude: { type: "number" } }),
+          use_district: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                use_district: { type: "string" },
+                use_district_code: { type: "integer" },
+                floor_area_ratio: nullable("number"),
+                building_coverage_ratio: nullable("number"),
+              }),
+            ],
+          }),
+          inundation: object(
+            {
+              flood: item({ oneOf: [{ type: "null" }, depth] }),
+              pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
+              storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
+              tsunami: item({ oneOf: [{ type: "null" }, depth] }),
+            },
+            ["flood"],
+          ),
+          landslide: item({ type: ["array", "null"], items: { type: "object" } }),
+          liquefaction: item({ oneOf: [{ type: "null" }, { type: "object" }] }),
+          elevation: item({
+            oneOf: [
+              { type: "null" },
+              object({
+                elevation_m: {
+                  type: "number",
+                  description:
+                    "点を含む約 10m の画素の標高 (m)。国土地理院の標高タイル (DEM10B) の値を補間せずに返す",
+                },
+              }),
+            ],
+          }),
+          source: ref("Source"),
+        },
+        ["point", "use_district", "inundation", "elevation", "source"],
+      ),
     },
   },
 };

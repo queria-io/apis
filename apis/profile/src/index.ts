@@ -16,6 +16,7 @@ import { urlBucket } from "./boundary";
 import { checkRequest, findFinancials, isCountry } from "./financials";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
+import { MAX_POINT_BATCH, pointInclude } from "./point-options";
 import { findPoint, type PointEnv } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { loadIndex, storeAt } from "./source";
@@ -37,9 +38,6 @@ type C = Context<AppEnv>;
 
 /** バッチで受けるコードの数の上限 (共通の上限) */
 const MAX_BATCH = 100;
-/** 地点のバッチで受ける点の数の上限。1 地点で R2 を 10 回ほど読むので、共通の 100 より少なくする */
-const MAX_POINT_BATCH = 20;
-
 const DOCS_CACHE = { "cache-control": "public, max-age=3600" };
 
 /** 境界タイルの読み先と waitUntil を足した env */
@@ -69,13 +67,14 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const POINT_KEYS = ["latitude", "longitude"];
 
 /** 本文の JSON の `name` の配列。無ければ invalid_request */
-const listIn = async (c: C, name: string, shape: string): Promise<unknown[]> => {
+const listIn = async (c: C, name: "points" | "codes", shape: string) => {
   rejectUnknown(new URL(c.req.url).searchParams, []);
   const body: unknown = await c.req.json().catch(() => null);
   if (!isObject(body)) return reject("invalid_request", `The body must be ${shape}`);
-  rejectUnknown(body, [name]);
+  rejectUnknown(body, name === "points" ? [name, "include"] : [name]);
   const list = body[name];
-  return Array.isArray(list) ? list : reject("invalid_request", `The body must be ${shape}`);
+  if (!Array.isArray(list)) return reject("invalid_request", `The body must be ${shape}`);
+  return { list, include: body.include };
 };
 
 const atMost = (list: unknown[], max: number) =>
@@ -117,32 +116,42 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/v1/points", async (c) => {
-  rejectUnknown(new URL(c.req.url).searchParams, POINT_KEYS);
+  const query = new URL(c.req.url).searchParams;
+  rejectUnknown(query, [...POINT_KEYS, "include"]);
+  if (query.getAll("include").length > 1)
+    return reject("invalid_request", "Pass include only once");
+  const include = pointInclude(query.get("include") ?? undefined);
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
-  return c.json(await findPoint(envOf(c), p.longitude, p.latitude, c.get("log")));
+  return c.json(await findPoint(envOf(c), p.longitude, p.latitude, c.get("log"), include));
 });
 
 app.post("/v1/points/batch", async (c) => {
-  const list = atMost(
-    await listIn(c, "points", '{"points": [{"latitude": 0, "longitude": 0}]}'),
-    MAX_POINT_BATCH,
-  );
+  const body = await listIn(c, "points", '{"points": [{"latitude": 0, "longitude": 0}]}');
+  const list = atMost(body.list, MAX_POINT_BATCH);
+  const include = pointInclude(body.include);
   for (const point of list) {
     if (isObject(point)) rejectUnknown(point, POINT_KEYS);
   }
   const env = envOf(c);
-  const results = await Promise.all(
-    list.map((point) => {
-      const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
-      if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
-      // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
-      return findPoint(env, p.longitude, p.latitude, c.get("log")).catch((e: unknown) => {
-        console.error(e);
-        return { point: p, error: { code: "internal", message: "Server error" } };
-      });
-    }),
-  );
+  // 浸水の多角形を全地点分同時に展開しないよう、2 地点ずつ処理する。
+  const results = [];
+  for (let i = 0; i < list.length; i += 2) {
+    const pair = await Promise.all(
+      list.slice(i, i + 2).map((point) => {
+        const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
+        if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
+        // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
+        return findPoint(env, p.longitude, p.latitude, c.get("log"), include).catch(
+          (e: unknown) => {
+            console.error(e);
+            return { point: p, error: { code: "internal", message: "Server error" } };
+          },
+        );
+      }),
+    );
+    results.push(...pair);
+  }
   return c.json({ results });
 });
 
@@ -167,7 +176,7 @@ const KINDS = {
 
 for (const [kind, { find, source }] of Object.entries(KINDS)) {
   app.post(`/v1/${kind}/batch`, async (c) => {
-    const list = atMost(await listIn(c, "codes", '{"codes": ["..."]}'), MAX_BATCH);
+    const list = atMost((await listIn(c, "codes", '{"codes": ["..."]}')).list, MAX_BATCH);
     if (!list.every((code) => typeof code === "string")) {
       return reject("invalid_request", 'The body must be {"codes": ["..."]}');
     }

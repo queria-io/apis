@@ -13,7 +13,7 @@
 | `POST /v1/companies/batch` | 法人番号を 100 件まで | 同じ形の配列 |
 | `GET /v1/companies/{id}/financials?country=&as_of=` | 会社の ID (`country` が JP なら法人番号、US なら CIK) と時点 | JP は `queria/company_profile` の `profile.financials`、US は `queria/us_filings` の `filings.company_financial_history` の、時点で公表済みだった行 |
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
-| `POST /v1/points/batch` | 緯度・経度を 20 件まで | 同じ形の配列 |
+| `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
 - 返すのはデータセットの 1 行だけ。API で値を計算しない。指標を増やすときはデータセットに列を足す
 - 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
@@ -59,6 +59,10 @@
 
 ## 地点の属性 (`/v1/points`)
 
+既定では `point`・`source` と用途地域 (`use_district`)・洪水 (`inundation.flood`)・標高 (`elevation`) を返す。GET はクエリ、POST は JSON のトップレベルの `include` に追加項目をカンマ区切りで指定する。空の名前や未定義の名前があればリクエスト全体を 400 (`invalid_request`) にする。指定した項目に該当する値がないときは、土砂災害も含めて `value: null` とし、収録状況を残す。
+
+以下は `include=pluvial_flood,storm_surge,tsunami,landslide,liquefaction` で全項目を指定した例。
+
 ```json
 {
   "point": { "latitude": 35.679165, "longitude": 139.831455 },
@@ -81,7 +85,7 @@
     "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation_areas" },
     "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation_areas" }
   },
-  "landslide": { "value": [], "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_areas" },
+  "landslide": { "value": null, "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_areas" },
   "liquefaction": {
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
     "covered": true, "as_of": null, "source": "reinfolib.disaster.liquefaction_tendency_by_mesh_250m"
@@ -114,11 +118,12 @@
 | テーブル | 中身 | 分け方・並び |
 | --- | --- | --- |
 | `main.use_district` | 用途地域の多角形を 3 次メッシュ (1km) で切ったもの | 1 次メッシュごとのファイル、3 次メッシュコードの順、行グループ 2,048 行 |
-| `main.inundation` | 洪水・内水・高潮・津波の浸水想定区域を 1 つにし、3 次メッシュで切ったもの | 同上 |
-| `main.landslide` | 土砂災害警戒区域・特別警戒区域を 3 次メッシュで切ったもの | 同上 |
+| `main.inundation` | 洪水・内水・高潮・津波の浸水想定区域を 1 つにし、3 次メッシュで切ったもの | 1 次メッシュと `hazard` ごとのファイル、3 次メッシュコードの順、行グループ 2,048 行 |
+| `main.landslide` | 土砂災害警戒区域・特別警戒区域を 3 次メッシュで切ったもの | `main.use_district` と同じ |
 | `main.liquefaction` | 液状化の発生傾向 (250m メッシュ) | 1 次メッシュごとのファイル、250m メッシュコードの順 |
 | `main.coverage` | 区域のデータを収録している地域 | 1 ファイル (丸ごと読む) |
 
+- 土砂災害・液状化は指定したときだけ表を読む。浸水は洪水と指定した種類のファイルを読む。`hazard` で分けていないファイルは洪水のために読み、点を含むか判定する前に対象の種類に絞る。収録状況の `coverage` は用途地域にも使う
 - Worker は点の 3 次メッシュのコードを出し、そのメッシュのファイルの行グループだけを読んで、点が多角形に入るかを JS で判定する。区域をメッシュで切っておくと、1 行の多角形が小さくなり、点のメッシュの行だけを読めば済む
 - PMTiles にしないのは、tippecanoe の作成と R2 へのアップロードを Sync の外で行うことになり、FDL の `refs/heads/main` に従って読む先が切り替わらないため。Parquet なら他の表と同じく、Sync で main が進めば読む先も切り替わる
 - メッシュコードの式は `macros/mesh.sql` と `src/mesh.ts` で同じにする
@@ -179,14 +184,16 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
 - `/v1/*` は API キーを照合してから処理する (`@queria-io/api-kit`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
-- バッチの上限は地域・法人が 100 件、地点が 20 件。地点は 1 点で読む回数と量が多いので少なくする。テストのデータ (つくば・江東・鎌倉・福生の 4 点) で 1 点ごとの R2 の読み出しを測った結果 (境界タイルを含む、ログの `reads`・`bytes`):
+- バッチの上限は地域・法人が 100 件、地点が一律 50 件。多角形を同時に展開する量を抑えるため、地点は 2 件ずつ処理する。テストの各地点で Worker を起動し直し、最初の `findPoint` の `ReadLog.reads`（Parquet、境界・標高タイルの読み取り。目録と認証は除く）を測った。
 
-  | | 読む回数 | 読む量 |
+  | 地点 | 既定 | 全指定 |
   | --- | --- | --- |
-  | フッターを覚えていないとき | 5〜15 回 | 90 KB〜3.7 MB |
-  | フッターを覚えているとき | 3〜6 回 | 68 KB〜3.6 MB |
+  | つくば | 15 | 20 |
+  | 江東 | 16 | 27 |
+  | 鎌倉 | 15 | 24 |
+  | 福生 | 15 | 27 |
 
-  読む量が多いのは江東のように浸水の区域が細かく分かれた場所で、1 つの 3 次メッシュの行グループに多角形が集まる。地域・法人と同じ 100 件にすると、1 回の呼び出しで最大 1,500 回・数百 MB を読み、Workers の 1 回の呼び出しあたりのサブリクエストの上限 (1,000) を超える。20 件なら最大 300 回に収まる
+  各地点を初回と同じ回数で見積もると、50 地点で既定は 750〜800 回、全指定は 1,000〜1,350 回になる。実際の回数は地域とキャッシュによって変わる。[Workers Paid の制限](https://developers.cloudflare.com/workers/platform/limits/) はサブリクエストが既定で 10,000 回、そのうち Cache API は 1,000 回。全指定で用途地域・浸水 4 種・土砂災害・液状化を各 1 ファイル開き、フッターが毎回未保存なら、照合と保存で 1 地点 14 回、100 地点で 1,400 回になる。50 地点なら 700 回で、収録状況や標高の一覧、複数ファイルに分かれた地域にも余裕を残せる。
 - CORS は全開 (`Access-Control-Allow-Origin: *`)。cookie を読まない
 - area_profile・company_profile は別のリポジトリに置く。列・並び・ファイルの分け方はデータセットの `dbt_project.yml` が決めるので、片方を変えるときはもう片方も直す。point_profile はこの API だけが読む索引なので、このリポジトリの直下に置く
 
