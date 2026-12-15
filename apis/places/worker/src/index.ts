@@ -19,10 +19,9 @@ import {
 import { cacheApiFooterCache, type ParquetFile, readWhere } from "@queria-io/fdl";
 
 import {
-  detail,
   LANGUAGES,
-  languageOf,
   notFoundItem,
+  placeResponse,
   type PlaceRow,
   sourceOf,
   suggestion,
@@ -208,7 +207,7 @@ export const makeApp = (load: Load) => {
           content: { "application/json": { schema: ErrorSchema } },
           description: {
             400: "パラメータが不正",
-            401: "API キーが正しくない (invalid_key)",
+            401: "API キーがないか、正しくない (invalid_key)",
             403: "キーが止められている (key_suspended) か、キーに登録していない Origin から呼んだ (origin_not_allowed)",
             404: "その ID の場所が無い",
             429: `リクエストの回数が上限 (${RATE_LIMIT}) を超えた`,
@@ -309,17 +308,16 @@ export const makeApp = (load: Load) => {
 
   const languageParam = z
     .enum(LANGUAGES)
-    .optional()
+    .default("ja")
     .openapi({
       param: { name: "language", in: "query" },
       example: "en",
       description:
-        "名前を返す言語 (ja・en・zh-Hans・zh-Hant・ko)。省くと Accept-Language に合わせ、それも無ければ en。" +
+        "名前を返す言語 (BCP 47: ja・en・zh-Hans・zh-Hant・ko)。既定は ja。Accept-Language は参照しない。" +
         "ja のほかは Wikidata の名前で、その言語の名前が無い場所は日本語の名前を返す。入力はどの言語でも引ける",
     } as never);
 
-  /** 言語で答えが変わるので、キャッシュは Accept-Language ごとに分ける */
-  const CACHED = { "Cache-Control": "public, max-age=300", Vary: "Accept-Language" };
+  const CACHED = { "Cache-Control": "public, max-age=300" };
 
   const limitParam = (fallback: number) =>
     z
@@ -373,7 +371,7 @@ export const makeApp = (load: Load) => {
         content: {
           "application/json": {
             schema: z
-              .object({ places: z.array(Suggestion), source: Source })
+              .object({ results: z.array(Suggestion), source: Source })
               .openapi("AutocompleteResponse"),
           },
         },
@@ -392,8 +390,8 @@ export const makeApp = (load: Load) => {
       exclude_type: exclude,
       include_unlisted: includeUnlisted,
       limit,
+      language,
     } = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
     if ((lat === undefined) !== (lng === undefined)) {
       return reject("invalid_request", "Pass both latitude and longitude");
     }
@@ -422,7 +420,7 @@ export const makeApp = (load: Load) => {
     );
     return c.json(
       {
-        places: found.map((p) => suggestion(p, language)),
+        results: found.map((p) => suggestion(p, language)),
         source: sourceOf(version, found),
       },
       200,
@@ -462,7 +460,7 @@ export const makeApp = (load: Load) => {
         content: {
           "application/json": {
             schema: z
-              .object({ places: z.array(Suggestion), source: Source })
+              .object({ results: z.array(Suggestion), source: Source })
               .openapi("SearchResponse"),
           },
         },
@@ -483,8 +481,8 @@ export const makeApp = (load: Load) => {
       include_unlisted: includeUnlisted,
       industry,
       limit,
+      language,
     } = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
     if ((lat === undefined) !== (lng === undefined)) {
       return reject("invalid_request", "Pass both latitude and longitude");
     }
@@ -517,7 +515,7 @@ export const makeApp = (load: Load) => {
         limit: limit ?? 10,
       });
       return c.json(
-        { places: places.map((p) => suggestion(p, language)), source: sourceOf(version, places) },
+        { results: places.map((p) => suggestion(p, language)), source: sourceOf(version, places) },
         200,
         CACHED,
       );
@@ -555,7 +553,7 @@ export const makeApp = (load: Load) => {
           );
     return c.json(
       {
-        places: places.map((p) => suggestion(p, language)),
+        results: places.map((p) => suggestion(p, language)),
         source: sourceOf(version, places),
       },
       200,
@@ -607,9 +605,12 @@ export const makeApp = (load: Load) => {
           "application/json": {
             schema: z
               .object({
-                places: z.array(
+                results: z.array(
                   Suggestion.extend({
-                    distance_m: z.number().int().openapi({ description: "中心からの距離 (m)" }),
+                    distance: z.number().int().openapi({
+                      description:
+                        "検索の中心 (bbox の場合は範囲の中央) からの距離。単位はメートル",
+                    }),
                   }),
                 ),
                 next_cursor: z.string().nullable().openapi({
@@ -628,8 +629,7 @@ export const makeApp = (load: Load) => {
 
   app.openapi(nearbyRoute, async (c) => {
     const q = c.req.valid("query");
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
-    const { latitude: lat, longitude: lng, bbox, type, industry } = q;
+    const { latitude: lat, longitude: lng, bbox, type, industry, language } = q;
     if (bbox !== undefined && (lat !== undefined || lng !== undefined || q.radius !== undefined)) {
       return reject("invalid_request", "Pass latitude, longitude and radius, or bbox, not both");
     }
@@ -666,7 +666,7 @@ export const makeApp = (load: Load) => {
     const places = found.slice(offset, offset + n);
     return c.json(
       {
-        places: places.map((p) => ({ ...suggestion(p, language), distance_m: p.distance_m })),
+        results: places.map((p) => ({ ...suggestion(p, language), distance: p.distance })),
         next_cursor:
           found.length > offset + n && offset + n <= MAX_OFFSET
             ? encodeCursor({ offset: offset + n })
@@ -731,6 +731,8 @@ export const makeApp = (load: Load) => {
     c.json({ types: [...PLACE_TYPES] }, 200, { "Cache-Control": "public, max-age=3600" }),
   );
 
+  const PlaceResponse = z.object({ place: Place, source: Source }).openapi("PlaceResponse");
+
   const placeRoute = createRoute({
     method: "get",
     path: "/v1/places/{place_id}",
@@ -752,7 +754,7 @@ export const makeApp = (load: Load) => {
       200: {
         content: {
           "application/json": {
-            schema: z.object({ place: Place, source: Source }).openapi("PlaceResponse"),
+            schema: PlaceResponse,
           },
         },
         description: "場所の詳細",
@@ -763,18 +765,18 @@ export const makeApp = (load: Load) => {
 
   app.openapi(placeRoute, async (c) => {
     const id = await currentPlaceId(c.req.valid("param").place_id);
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
+    const { language } = c.req.valid("query");
     const { version, tables: t } = await tables(c.env, waitUntilOf(c));
     const p = (await readPlaces(await t.place(), [id])).get(id);
     if (!p) return reject("not_found", "No place has this ID");
-    return c.json({ place: detail(p, language), source: sourceOf(version, [p]) }, 200, CACHED);
+    return c.json(placeResponse(p, language, version), 200, CACHED);
   });
 
   const batchRoute = createRoute({
     method: "post",
     path: "/v1/places/batch",
     summary: "ID から場所の詳細をまとめて返す",
-    description: `ID を 1 回に ${BATCH_MAX} 件まで JSON の place_ids で渡す。結果は渡した ID と同じ順・同じ数で返し、無い ID はその要素を error にする`,
+    description: `ID を 1 回に ${BATCH_MAX} 件まで JSON の place_ids で渡す。results には ID ごとの単件取得と同じ応答を入力順に並べる。各要素は place と source を含み、該当する場所がない場合は error を返す`,
     request: {
       query: z.object({ language: languageParam }),
       body: {
@@ -793,7 +795,7 @@ export const makeApp = (load: Load) => {
           "application/json": {
             schema: z
               .object({
-                results: z.array(z.union([z.object({ place: Place }), ErrorSchema])),
+                results: z.array(z.union([PlaceResponse, ErrorSchema])),
                 source: Source,
               })
               .openapi("PlacesBatchResponse"),
@@ -807,14 +809,14 @@ export const makeApp = (load: Load) => {
 
   app.openapi(batchRoute, async (c) => {
     const ids = await Promise.all(c.req.valid("json").place_ids.map(currentPlaceId));
-    const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
+    const { language } = c.req.valid("query");
     const { version, tables: t } = await tables(c.env, waitUntilOf(c));
     const found = await readPlaces(await t.place(), [...new Set(ids)]);
     return c.json(
       {
         results: ids.map((id) => {
           const p = found.get(id);
-          return p ? { place: detail(p, language) } : notFoundItem();
+          return p ? placeResponse(p, language, version) : notFoundItem();
         }),
         source: sourceOf(version, [...found.values()]),
       },
@@ -834,7 +836,7 @@ export const makeApp = (load: Load) => {
   });
   app.doc31("/openapi.json", {
     openapi: "3.1.0",
-    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }, {}],
+    security: [{ ApiKeyQuery: [] }, { ApiKeyBearer: [] }],
     info: {
       title: "Queria Places",
       version: API_VERSION,

@@ -18,10 +18,16 @@ curl -s -H "Authorization: Bearer $QUERIA_API_KEY" "https://places.queria.io/v1/
 | --- | --- |
 | `GET /v1/autocomplete` | 入力の途中から候補を返す。ひらがなの読み、表記の揺れ（ヶとケ、全角と半角、長音）、名前の 2 語目以降（「附属病院」「新宿南口」）、チェーンの名前と略称（「スタバ」「マック」）からも検索する。都道府県・市区町村・町字は返すが、丁目・番地までの住所は返さない。`latitude`・`longitude` を渡すと近い候補を先に並べる |
 | `GET /v1/search` | `/v1/autocomplete` と同じ索引で検索する。`latitude`・`longitude` を渡すと近さを重視して並べる（「病院」「公園」を地図の中心の近くから）。`industry` で日本標準産業分類（2〜4 桁）を絞るときは `latitude`・`longitude` が要り、中心から 1,000m の場所のうち名前か所在地に語を含むものを返す。`bbox` を渡すとその範囲の中から引く |
-| `GET /v1/nearby` | 座標の周りの場所を近い順に返す。`latitude`・`longitude`・`radius` の代わりに `bbox`（西,南,東,北）で地図の表示範囲を渡せる。`type` で種類を、`industry` で日本標準産業分類（2〜4 桁）を絞り、`exclude_type` で種類を除く。続きは応答の `next_cursor` を `cursor` に渡して取得する |
+| `GET /v1/nearby` | 座標の周りの場所を近い順に返す。各場所の `distance` は検索の中心（`bbox` の場合は範囲の中央）からの距離をメートル単位の整数で表す。`latitude`・`longitude`・`radius` の代わりに `bbox`（西,南,東,北）で地図の表示範囲を渡せる。`type` で種類を、`industry` で日本標準産業分類（2〜4 桁）を絞り、`exclude_type` で種類を除く。続きは応答の `next_cursor` を `cursor` に渡して取得する |
 | `GET /v1/types` | 場所の種類（`type`）の一覧と表示名を返す。一覧は [`reference/types.json`](reference/types.json) |
 | `GET /v1/places/{place_id}` | ID から場所の詳細（読み・地方公共団体コード・路線・出典、店と施設は電話番号・Web サイト・ブランド・日本標準産業分類、チェーンの店は営業時間）を返す |
 | `POST /v1/places/batch` | ID から詳細を 100 件までまとめて返す |
+
+`/v1/autocomplete`・`/v1/search`・`/v1/nearby` は場所の一覧を `results` 配列で返します。件数は `limit` で指定します（既定 10 件、上限 20 件）。
+
+検索結果と場所の詳細（batch を含む）の名前は、クエリの `language` で指定した言語で返します。指定できる言語タグ（BCP 47）は `ja`、`en`、`zh-Hans`、`zh-Hant`、`ko` です。省略した場合や指定した言語の名前がない場合は日本語で返します。`Accept-Language` ヘッダーは参照しません。
+
+`POST /v1/places/batch` は、`place_ids` の順に単件取得と同じ応答を `results` 配列に並べます。各要素には `place` と `source` が入り、該当する場所がない場合は `error` が入ります。応答全体の `source` には取得できた場所の出典をまとめます。
 
 `/v1/autocomplete`・`/v1/search`・`/v1/nearby` の `type`（この種類だけ）と `exclude_type`（この種類を除く）は、`type=cafe&type=restaurant` のように繰り返して複数の種類を渡せます。人のいない設備（自動販売機・ATM・駐車場・宅配ロッカー・証明写真機など、`/v1/types` の `unattended` が true の種類）は、`type` で名指ししたときだけ返します（`type=atm`）。食品営業許可の台帳がある市区町村で台帳に載っていない、地図データだけの飲食店（閉店や重複が多い）は、`include_unlisted=true` を渡したときだけ返します。
 
@@ -31,9 +37,9 @@ curl -s -H "Authorization: Bearer $QUERIA_API_KEY" "https://places.queria.io/v1/
 
 ## 利用条件
 
-- API キーを `key` のクエリか `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します
-- 呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。キーなしでも IP アドレスごとに 1 分に 10 回・1 日 100 回まで試せます。超えると 429 を返します
-- 無効なキーは 401、止めたキーと登録していない Origin からの呼び出しは 403 を返します
+- API キーは `Authorization: Bearer` で渡します。キーは [queria.io](https://queria.io/settings/developer-keys) でログインして発行します。ブラウザから呼ぶときは、呼び出し元の Origin をキーに登録します。ブラウザ用のキーは `key` のクエリでも渡せます
+- 呼び出しの回数の上限は、無料のキーが 1 分に 300 回・1 日 5 万回、Pro のキーが 1 分に 3,000 回です。上限を超えると 429 を返します
+- キーがない場合や無効な場合は 401、止めたキーと登録していない Origin からの呼び出しは 403 を返します
 - 無料のキーで結果を公開するときは、レスポンスの `source.attribution` に入っている出典も表示してください
 
 ## 場所の ID
@@ -111,7 +117,7 @@ pnpm check
 
 Cloudflare の Workers Builds が、`production` ブランチへの push で本番（`queria-places`、https://places.queria.io）に、`main` への push で stg（`queria-places-stg`、https://places.stg.queria.io）にデプロイします。main に入った変更は、main → production の PR を「Create a merge commit」でマージすると本番に出ます。
 
-stg は誰でも呼べますが、キーなしの試用はなく、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。データは本番と同じ data.queria.io の公開データセットを読みます。手でデプロイするときは`worker/` で `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
+stg では、stg の Queria で発行した API キーが要ります。キーは stg の Queria で照合します。データは本番と同じ data.queria.io の公開データセットを読みます。手でデプロイするときは`worker/` で `pnpm run deploy`（本番）か `pnpm run deploy:stg`（stg）を実行します。
 
 ## ライセンス
 

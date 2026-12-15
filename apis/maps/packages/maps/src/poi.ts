@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import type { Map } from "./map.js";
 import { InfoWindow } from "./marker.js";
 import { fromLngLat } from "./position.js";
-import { PLACES_ORIGIN } from "./services.js";
+import { pageLanguage, placeDetails, PLACES_ORIGIN } from "./services.js";
 import { PLACE_LAYERS } from "./features.js";
 
 /** The groups of places in the poi layer, to show only some of them */
@@ -48,7 +48,7 @@ const link = (href: string, text: string): HTMLElement => {
 const JA_DAYS: Readonly<Record<string, string>> = { Mo: "月", Tu: "火", We: "水", Th: "木", Fr: "金", Sa: "土", Su: "日", PH: "祝" };
 
 /** Whether the page is in Japanese, by its lang or else the browser's language */
-export const isJapanese = (): boolean => (document.documentElement.lang || navigator.language).toLowerCase().startsWith("ja");
+export const isJapanese = (): boolean => pageLanguage() === "ja";
 
 /** Opening hours in the OpenStreetMap format ("Mo-Fr 09:00-18:00; Sa off"), in Japanese words on a Japanese page */
 export const formatHours = (hours: string, ja = isJapanese()): string =>
@@ -146,7 +146,7 @@ export const watchPoi = (map: Map, { card = true, render = placeCard, onClick, o
     const click = ++last;
     const first = render({ name });
     const info = panel ? panel.open(first) : card ? new InfoWindow({ content: first, position: fromLngLat(e.lngLat), offset: 8 }).open(map) : null;
-    api.place(id).then(
+    placeDetails(api, id).then(
       ({ place }) => {
         if (click !== last) return;
         if (info instanceof PoiPanel) info.open(render(place));

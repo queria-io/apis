@@ -1,6 +1,5 @@
 // Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
-// Without a key they work within the limits for anonymous use.
-import { places, type Suggestion } from "@queria-io/client/places";
+import { places, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
 
 import type { Position } from "./position.js";
 
@@ -9,6 +8,9 @@ export const ROUTES_ORIGIN = "https://routes.queria.io";
 
 /** A place the search found (a suggestion of places.queria.io) */
 export type Place = Suggestion;
+
+/** A nearby place with its distance from the center in meters. */
+export type Near = Suggestion & { distance: number };
 
 export type TravelMode = "walk" | "car";
 
@@ -31,14 +33,32 @@ const json = async <T>(res: Response): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
+/** Use the same language as the search box and place cards. */
+export const pageLanguage = (): "ja" | "en" => {
+  const lang = globalThis.document?.documentElement.lang || globalThis.navigator?.language || "ja";
+  return lang.toLowerCase().startsWith("ja") ? "ja" : "en";
+};
+
+// The client converts the response keys to camelCase. Check the list before using it.
+const placeResults = <T extends Suggestion>(body: object): T[] => {
+  if (!("results" in body) || !Array.isArray(body.results)) throw new Error("Expected an array of place results");
+  return body.results;
+};
+
 /** Places, stations and addresses for words being typed, nearer ones first when `near` is given */
 export const searchPlaces = async (
   q: string,
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
-  const query = near ? { q, latitude: near.latitude, longitude: near.longitude } : { q };
-  return (await places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal })).places;
+  const query = { q, language: pageLanguage(), latitude: near?.latitude, longitude: near?.longitude };
+  return places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal }).then(placeResults<Suggestion>);
 };
+
+export const nearbyPlaces = (api: ReturnType<typeof places>, query: Omit<NearbyQuery, "language">): Promise<Near[]> =>
+  api.nearby({ ...query, language: pageLanguage() }).then(placeResults<Near>);
+
+export const placeDetails = (api: ReturnType<typeof places>, id: string) =>
+  api.place(id, { language: pageLanguage() });
 
 /** The route through the points in order (2 to 10) */
 export const findRoute = async (points: readonly Position[], { key, mode = "walk" }: { key?: string; mode?: TravelMode } = {}): Promise<Route> => {

@@ -90,31 +90,6 @@ const NAME_COLUMN = {
   ko: "name_ko",
 } as const;
 
-/** Accept-Language の言語を、名前を返す言語に当てる。zh は地域 (TW・HK・MO) で繁体字、ほかは簡体字 */
-const fromTag = (tag: string): Language | undefined => {
-  const t = tag.trim().toLowerCase();
-  if (t.startsWith("ja")) return "ja";
-  if (t.startsWith("en")) return "en";
-  if (t.startsWith("ko")) return "ko";
-  if (t.startsWith("zh")) return /hant|-tw|-hk|-mo/.test(t) ? "zh-Hant" : "zh-Hans";
-  return undefined;
-};
-
-/** 名前を返す言語。language の指定、無ければ Accept-Language の先頭から当たるもの、どれも無ければ en */
-export const languageOf = (
-  param: Language | undefined,
-  acceptLanguage: string | undefined,
-): Language =>
-  param ??
-  (acceptLanguage ?? "")
-    .split(",")
-    .map((part) => ({ tag: part.split(";")[0], q: Number(/;\s*q=([\d.]+)/.exec(part)?.[1] ?? 1) }))
-    .filter((t) => t.q > 0)
-    .toSorted((a, b) => b.q - a.q)
-    .map((t) => fromTag(t.tag))
-    .find((l) => l !== undefined) ??
-  "en";
-
 const nameIn = (p: Place, language: Language): string =>
   (language !== "ja" && "name_en" in p ? p[NAME_COLUMN[language]] : null) ?? p.name;
 
@@ -176,7 +151,7 @@ const photos = (p: PlaceRow) =>
     : [];
 
 /** 1 件の詳細 */
-export const detail = (p: PlaceRow, language: Language = "ja") => ({
+const detail = (p: PlaceRow, language: Language) => ({
   ...suggestion(p, language),
   country: p.country,
   source_type: p.source,
@@ -193,6 +168,11 @@ export const detail = (p: PlaceRow, language: Language = "ja") => ({
   opening_hours: p.opening_hours ?? null,
   wikidata_id: p.wikidata_id ?? null,
   photos: photos(p),
+});
+
+export const placeResponse = (p: PlaceRow, language: Language, version: string) => ({
+  place: detail(p, language),
+  source: sourceOf(version, [p]),
 });
 
 /** まとめて引くときの、無い ID の要素 */
