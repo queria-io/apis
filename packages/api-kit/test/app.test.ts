@@ -1,3 +1,4 @@
+import { createRoute, z } from "@hono/zod-openapi";
 import { validator } from "hono/validator";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,7 @@ import {
   encodeCursor,
   type KeyService,
   keyOf,
+  rejectUnknown,
   tierOf,
   Unavailable,
 } from "../src";
@@ -88,7 +90,6 @@ describe("apiApp", () => {
 
 describe("invalidMessage", () => {
   it("words invalid input as the API says", async () => {
-    const { createRoute, z } = await import("@hono/zod-openapi");
     const app = apiApp("t", (issues, path) => `${path}: ${issues.length} bad`);
     app.openapi(
       createRoute({
@@ -104,6 +105,102 @@ describe("invalidMessage", () => {
     expect(await response.json()).toEqual({
       error: { code: "invalid_request", message: "/q: 1 bad" },
     });
+  });
+});
+
+describe("unknown parameters", () => {
+  const app = apiApp("t", () => "Invalid value", { sessionPaths: ["/v1/suggest"] });
+  const responses = { 200: { description: "ok" } };
+  const item = z.object({ id: z.string() }).openapi("Item");
+  const schema = z.object({
+    items: z.array(item).optional(),
+    byName: z.record(z.string(), item).optional(),
+    processed: z.preprocess((value) => value, item).optional(),
+    tuple: z.tuple([item], item).optional(),
+  });
+  app.openapi(createRoute({ method: "get", path: "/v1/suggest", responses }), (c) => c.text("ok"));
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/v1/items",
+      request: { body: { required: true, content: { "application/json": { schema } } } },
+      responses,
+    }),
+    (c) => c.text("ok"),
+  );
+  const post = (body: unknown, query = "") =>
+    app.request(
+      "/v1/items" + query,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      {},
+    );
+
+  it("allows shared queries on their routes even without a query schema", async () => {
+    expect((await app.request("/v1/suggest?key=qa_q&session=abc_1234", {}, {})).status).toBe(200);
+    expect((await post({}, "?key=qa_q")).status).toBe(200);
+    const res = await post({}, "?session=abc_1234");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: session" },
+    });
+  });
+
+  it("keeps the browser key out of a strict query schema", async () => {
+    const strict = apiApp("t");
+    strict.openapi(
+      createRoute({
+        method: "get",
+        path: "/v1/search",
+        request: { query: z.strictObject({ q: z.string() }) },
+        responses,
+      }),
+      (c) => c.json(c.req.valid("query")),
+    );
+    const res = await strict.request("/v1/search?q=a&key=qa_q", {}, {});
+    expect(await res.json()).toEqual({ q: "a" });
+  });
+
+  it.each([
+    { key: "qa_q" },
+    { processed: { id: "a", key: 1 } },
+    { tuple: [{ id: "a", key: 1 }] },
+    { tuple: [{ id: "a" }, { id: "b", key: 1 }] },
+    { items: [{ id: "a" }, { id: "b", key: 1 }] },
+    { byName: { name: { id: "a", key: 1 } } },
+  ])("reports the first unknown JSON key in %j", async (body) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: key" },
+    });
+  });
+
+  it("accepts declared keys after preprocessing and in tuple items", async () => {
+    const res = await post({ processed: { id: "a" }, tuple: [{ id: "b" }, { id: "c" }] });
+    expect(res.status).toBe(200);
+  });
+
+  it("preserves named schemas and only makes the request strict", async () => {
+    expect(item.parse({ id: "a", extra: true })).toEqual({ id: "a" });
+    expect((await post({ byName: { name: { id: "a" } } })).status).toBe(200);
+    const doc = app.getOpenAPI31Document({
+      openapi: "3.1.0",
+      info: { title: "test", version: "1" },
+    });
+    expect(doc.components?.schemas?.Item).toMatchObject({ additionalProperties: false });
+  });
+
+  it("checks one level of hand-written inputs and only exempts query keys", () => {
+    rejectUnknown(new URLSearchParams("key=qa_q&q=a"), ["q"]);
+    rejectUnknown({ q: { nested: true } }, ["q"]);
+    expect(() => rejectUnknown({ key: "qa_q" }, [])).toThrow(ApiError);
+    expect(() => rejectUnknown(new URLSearchParams("limt=5"), ["limit"])).toThrow(
+      "Unknown parameter: limt",
+    );
   });
 });
 
