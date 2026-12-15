@@ -4,7 +4,7 @@ title:
   en: Tilesets
 description:
   ja: |-
-    地図のタイルセット（PMTiles）の一覧です。1 行が 1 つのタイルセットで、ファイルはこのデータセットのアセットとして保存しています。
+    地図のタイルセット（PMTiles）の一覧です。1 タイルセットにつき 1 行です。`building` と `parcel` の本体 PMTiles はズーム 8 の区画別アセットへの索引を持ちます。各区画のファイルは `tilesets.tileset_sections` にあります。
 
     - `basemap` は日本の背景地図です。Protomaps の日次ビルドから日本の範囲（東経 122.5〜154.1 度、北緯 20.2〜45.7 度）をズーム 14 まで切り出しています。レイヤーは Protomaps の basemap の形式です
     - `boundaries` は地域コードで塗り分けるための境界です。レイヤーは `prefecture`（ズーム 0〜10、code は都道府県コード 2 桁）、`city`（4〜12、地方公共団体コード 6 桁）、`small_area`（10〜13、小地域の KEY_CODE）で、属性は `code` だけです。塗り分けに使うので、地物は間引いていません
@@ -21,7 +21,7 @@ description:
     - `nlftp_facility`・`nlftp_education`・`nlftp_boundary`・`nlftp_population`・`nlftp_landuse` も同じ作りで、Queria の nlftp の facility・education・boundary・population・landuse スキーマの表を、1 つのレイヤーにしています。レイヤーの名前はレイヤーごとに決まっていて、読む表の名前とは別です。`nlftp_facility`（ズーム 10〜14、点）は `medical_institution`（`medical_class_code`・`institution_name`・`bed_count`）・`public_facility`（`city_code`・`facility_class_code`・`facility_name`）・`school`（`city_code`・`school_code`・`school_class_code`・`school_name`）・`welfare`（`city_code`・`minor_class_code`・`institution_name`）。`nlftp_education`（8〜14）は `elementary_school_district`・`junior_high_school_district`（`city_code`・`school_code`・`school_name`）。`nlftp_boundary`（6〜14）は人口集中地区の `did`（`did_code`・`city_code`・`population`・`area_km2`・`census_year`。ほかの境界は `boundaries` にある）。`nlftp_population`（9〜13）は `future_population_mesh_250m`（`mesh_code`・`city_code`・`population_2025`・`population_2050`・`growth_rate_2025_2050`・`elderly_ratio_2025`・`elderly_ratio_2050`）。`nlftp_landuse`（10〜14）は `mesh_100m`（`mesh_code`・`landuse_code`）。メッシュは間引かず、形も単純化していません
     - ファイルは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` から取得できます。タイルは `https://maps.queria.io/v1/tilesets/<name>.json`（TileJSON）が指す URL から取得できます
   en: |-
-    A list of the map tilesets (PMTiles). Each row is one tileset, and the file is stored as an asset of this dataset.
+    A list of map tilesets (PMTiles), with one row per tileset. The main `building` and `parcel` PMTiles index their zoom-8 assets. The section files are listed in `tilesets.tileset_sections`.
 
     - `basemap` is the base map of Japan. It is cut from the Protomaps daily build to the extent of Japan (longitude 122.5 to 154.1 degrees east, latitude 20.2 to 45.7 degrees north) up to zoom 14. The layers follow the format of the Protomaps basemap
     - `boundaries` are the boundaries for coloring by area code. The layers are `prefecture` (zoom 0 to 10, code is the 2-digit prefecture code), `city` (4 to 12, 6-digit local government code), and `small_area` (10 to 13, KEY_CODE of the census small area). The only attribute is `code`. Features are not thinned, because the layers are used for coloring
@@ -57,7 +57,7 @@ columns:
     description: basemap・boundaries・zoning・land_price・mesh_250m・poi・landmark・nlftp_hazard・mlit_city_planning・nlftp_facility・nlftp_education・nlftp_boundary・nlftp_population・nlftp_landuse・geocoder_coverage・building・parcel のどれか
   - name: sha256
     title: ファイル
-    description: PMTiles の SHA-256。ファイルはアセットとして保存している
+    description: 本体 PMTiles アセットの SHA-256。区画に分けたタイルセットでは本体が区画の索引を持つ
     asset: true
   - name: bytes
     title: バイト数

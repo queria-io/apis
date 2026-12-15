@@ -37,9 +37,10 @@ https://maps.queria.io/v1/sprites/<名前>
   - `nlftp_hazard` のレイヤーはどれもズーム 10 から。`nlftp_hazard` にはほかに多段階の浸水想定・急傾斜地崩壊危険区域・地すべり防止区域・砂防指定地・災害危険区域・低地（凹地）のレイヤーがあり、スタイルには入れていない。TileJSON から読んで自分で塗れる
 - `/v1/embed` は iframe に入れる地図のページ。`q` は Worker が places（service binding）で探し、最初の場所に寄せてピンを立てる。places に無いとき（丁目・番地までの住所）は geocoder の `/v1/forward` で引く。places・geocoder の呼び出しは要求のキーと IP で数える（キャッシュに当たったページは呼ばない）。places か geocoder が断った・答えなかったページはピンなしで返し、キャッシュに置かない。地図はブラウザの MapLibre が描く。`layers=poi` の店は押すと名前を出す。引数が読めなければ 400
 - `/v1/static` は地図の PNG。Cloudflare の Browser Rendering で MapLibre に描かせて撮る。大きさは 50〜1280、ピンは 50 個まで。同じ URL は 30 日キャッシュする
-- `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は今のファイルの `<sha256>` 入りの URL を指す。データセットの main が進めば、デプロイなしで新しいファイルを指す
+- `/v1/tilesets/<タイルセット名>.json` は TileJSON 3.0.0。`tiles` は公開中の本体 PMTiles の SHA-256 を含む URL を指す。ズーム範囲、地理的範囲、レイヤー、出典は本体のヘッダーとメタデータから取得する。データセットの main が進めば、デプロイなしで新しい本体を指す
 - `/v1/extents.json` は都道府県・市区町村コードごとの範囲 `[西, 南, 東, 北]`（データセットの tilesets.extents）。スタイルの `metadata["queria:bbox"]` がこれを指し、ライブラリがコードで地図を寄せるのに使う
-- `<sha256>` はデータセットのアセット（`https://data.queria.io/datasets/queria/maps/assets/<sha256>`）。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
+- `parcel` と `building` は、URL が指す本体の `sections` メタデータからズーム 8 の区画別 PMTiles を選ぶ。以前の本体を指す URL も、その本体の区画からタイルを返す。タイルは `immutable` で返す。対応する区画が無い座標やズーム 8 未満は本文が空の 200 を返す
+- アセットは `https://data.queria.io/datasets/queria/maps/assets/<sha256>` にある。PMTiles を Range で読み、読んだ範囲は拠点のキャッシュに置く
 
 R2 に置いた日付入りの PMTiles のタイルは `/v1/tiles/{basemap,boundaries}/<アーカイブ名>/<z>/<x>/<y>.mvt` で返す。同じタイルは `https://assets.queria.io/{basemap,boundaries}/tiles/<アーカイブ名>/<z>/<x>/<y>.mvt` でも返す。
 

@@ -1,4 +1,4 @@
-// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256 per tileset) of the version that
+// Home of the tilesets. Reads tilesets.tilesets (name and asset sha256) of the version that
 // refs/heads/main of Queria's maps dataset points to, and reads PMTiles from assets by HTTP Range.
 // When the tiles are rebuilt and main advances, it points to the new tileset without a deploy
 import {
@@ -26,8 +26,18 @@ export type Extents = Record<string, [number, number, number, number]>;
 
 export { NotFoundError };
 
-/** One row of tilesets.tilesets */
 export type Tileset = { name: string; sha256: string };
+
+const SECTION_ZOOM = 8;
+
+/** The zoom-8 section of a valid XYZ tile, if it is at or above zoom 8 */
+export const tileSection = (z: number, x: number, y: number): string | undefined =>
+  z < SECTION_ZOOM
+    ? undefined
+    : `${SECTION_ZOOM}/${x >> (z - SECTION_ZOOM)}/${y >> (z - SECTION_ZOOM)}`;
+
+export const tileTemplate = (tileset: Tileset): string =>
+  `https://maps.queria.io/v1/tiles/${tileset.name}/${tileset.sha256}/{z}/{x}/{y}.mvt`;
 
 /** Cache for ranges read. Assets are named by content sha256, so range contents never change */
 export type RangeCache = Pick<Cache, "match" | "put">;
@@ -74,7 +84,7 @@ const readTilesets = async (store: Store, version: Version) => {
       readRows<Tileset>(await openParquet(store, f), { columns: ["name", "sha256"] }),
     ),
   );
-  return new Map(rows.flat().map((r) => [r.name, r]));
+  return new Map(rows.flat().map((tileset) => [tileset.name, tileset]));
 };
 
 /** Read tilesets.extents into an index by code */
@@ -98,16 +108,14 @@ const readExtents = async (store: Store, version: Version): Promise<Extents> => 
  */
 const latestOf = <T>(store: Store, read: (store: Store, version: Version) => Promise<T>) => {
   const main = openRef(store, "refs/heads/main");
-  let last: { id: string; value: Promise<T> } | undefined;
+  let last: { id: string; value: T } | undefined;
   return async (waitUntil?: (p: Promise<unknown>) => void): Promise<T> => {
     const v = await main.current();
-    waitUntil?.(main.refresh().catch(console.error));
+    if (waitUntil) waitUntil(main.refresh().catch(console.error));
     if (last?.id === v.record.id) return last.value;
-    const value = read(store, v);
+    // Worker requests can only share completed reads.
+    const value = await read(store, v);
     last = { id: v.record.id, value };
-    value.catch(() => {
-      if (last?.value === value) last = undefined;
-    });
     return value;
   };
 };
