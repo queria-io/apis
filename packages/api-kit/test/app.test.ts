@@ -115,6 +115,8 @@ describe("unknown parameters", () => {
   const schema = z.object({
     items: z.array(item).optional(),
     byName: z.record(z.string(), item).optional(),
+    processed: z.preprocess((value) => value, item).optional(),
+    tuple: z.tuple([item], item).optional(),
   });
   app.openapi(createRoute({ method: "get", path: "/v1/suggest", responses }), (c) => c.text("ok"));
   app.openapi(
@@ -164,6 +166,9 @@ describe("unknown parameters", () => {
 
   it.each([
     { key: "qa_q" },
+    { processed: { id: "a", key: 1 } },
+    { tuple: [{ id: "a", key: 1 }] },
+    { tuple: [{ id: "a" }, { id: "b", key: 1 }] },
     { items: [{ id: "a" }, { id: "b", key: 1 }] },
     { byName: { name: { id: "a", key: 1 } } },
   ])("reports the first unknown JSON key in %j", async (body) => {
@@ -172,6 +177,11 @@ describe("unknown parameters", () => {
     expect(await res.json()).toEqual({
       error: { code: "invalid_request", message: "Unknown parameter: key" },
     });
+  });
+
+  it("accepts declared keys after preprocessing and in tuple items", async () => {
+    const res = await post({ processed: { id: "a" }, tuple: [{ id: "b" }, { id: "c" }] });
+    expect(res.status).toBe(200);
   });
 
   it("preserves named schemas and only makes the request strict", async () => {

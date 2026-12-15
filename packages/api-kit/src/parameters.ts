@@ -31,6 +31,14 @@ function strictInput(schema: z.core.$ZodType): z.core.$ZodType {
   }
   if (schema instanceof z.ZodArray)
     return z.clone(schema, { ...schema.def, element: strictInput(schema.element) }, parent);
+  if (schema instanceof z.ZodTuple) {
+    const { items, rest } = schema.def;
+    return z.clone(
+      schema,
+      { ...schema.def, items: items.map(strictInput), rest: rest && strictInput(rest) },
+      parent,
+    );
+  }
   if (schema instanceof z.ZodRecord)
     return z.clone(schema, { ...schema.def, valueType: strictInput(schema.valueType) }, parent);
   if (schema instanceof z.ZodUnion)
@@ -42,7 +50,11 @@ function strictInput(schema: z.core.$ZodType): z.core.$ZodType {
   )
     return z.clone(schema, { ...schema.def, innerType: strictInput(schema.unwrap()) }, parent);
   if (schema instanceof z.ZodPipe)
-    return z.clone(schema, { ...schema.def, in: strictInput(schema.in) }, parent);
+    return z.clone(
+      schema,
+      { ...schema.def, in: strictInput(schema.in), out: strictInput(schema.out) },
+      parent,
+    );
   return schema;
 }
 
