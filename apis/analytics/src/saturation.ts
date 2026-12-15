@@ -11,7 +11,7 @@ import {
 } from "@queria-io/fdl";
 import { type Cell, meshCell, meshCode, type MultiPolygon } from "@queria-io/routes";
 
-import { outsideMeshLatitudes } from "./area";
+import { inMeshGrid, outsideMeshGrid, outsideMeshLatitudes } from "./area";
 import { Unavailable, versionName, type DataOptions, datasetStore } from "./source";
 import { FACILITY_TABLE, insideOf, MESH_TABLE, readRows } from "./stats";
 
@@ -83,7 +83,10 @@ export const cellsWithin = (center: { lng: number; lat: number }, radius: number
     Array.from({ length: 2 * nx + 1 }, (_, i): Cell => [cx + i - nx, cy + j - ny]),
   )
     .flat()
-    .filter((c) => distance(centerOf(c), center) <= radius);
+    .filter((c) => {
+      const at = centerOf(c);
+      return inMeshGrid(at) && distance(at, center) <= radius;
+    });
 };
 
 export type SaturationMesh = {
@@ -111,6 +114,7 @@ const round = (x: number, digits: number) => Math.round(x * 10 ** digits) / 10 *
 
 /** 範囲の中に中心がある 250m メッシュ。範囲の外接矩形のメッシュから、中心が範囲に入るものを残す */
 export const cellsInside = (area: MultiPolygon): Cell[] => {
+  if (outsideMeshGrid(area)) return [];
   const points = area.coordinates.flat(2);
   const [x0, x1] = [Math.min(...points.map((p) => p[0])), Math.max(...points.map((p) => p[0]))];
   const [y0, y1] = [Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[1]))];
@@ -123,7 +127,7 @@ export const cellsInside = (area: MultiPolygon): Cell[] => {
     .flat()
     .filter((c) => {
       const { lng, lat } = centerOf(c);
-      return inside([lng, lat]);
+      return inMeshGrid({ lng, lat }) && inside([lng, lat]);
     });
 };
 

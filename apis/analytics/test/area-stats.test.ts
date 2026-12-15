@@ -86,6 +86,32 @@ describe("GET /v1/stats", () => {
     }
   });
 
+  it("returns no meshes west of the regional grid", async () => {
+    const res = await app.request(
+      "/v1/stats?latitude=35&longitude=0&radius=500&stats=census,meshes",
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).properties.stats).toMatchObject({
+      census: { meshes: 0, population: 0 },
+      meshes: [],
+    });
+  });
+
+  it("keeps only valid 250 m codes when a circle crosses the grid boundary", async () => {
+    const res = await app.request(
+      "/v1/stats?latitude=35&longitude=110&radius=500&stats=meshes",
+      {},
+      env,
+    );
+    const meshes = (await json(res)).properties.stats.meshes;
+    expect(meshes).toBeDefined();
+    expect(meshes?.length).toBeGreaterThan(0);
+    for (const mesh of meshes ?? [])
+      expect(mesh).toMatchObject({ mesh_code: expect.stringMatching(/^5210\d{6}$/) });
+  });
+
   it("apportions the census of the meshes a circle covers", async () => {
     const res = await app.request(
       `/v1/stats?latitude=${ORIGIN.lat}&longitude=${ORIGIN.lng}&radius=1000`,
@@ -212,7 +238,7 @@ describe("POST /v1/stats", () => {
     expect(invalid.status).toBe(400);
     expect((await json(invalid)).error).toMatchObject({
       code: "invalid_request",
-      message: expect.stringMatching(/^local_government_code: /),
+      message: "local_government_code: Invalid check digit",
     });
     expect((await request("99999")).status).toBe(404);
   });
@@ -223,7 +249,7 @@ describe("POST /v1/stats", () => {
         ok: false as const,
         status: 401 as const,
         code: "invalid_key" as const,
-        message: "無効なキー",
+        message: "Invalid API key",
       }),
     };
     const res = await app.request(
@@ -236,6 +262,22 @@ describe("POST /v1/stats", () => {
 });
 
 describe("GET /v1/threshold", () => {
+  it("returns an empty walk outside the road network without loading route tiles", async () => {
+    const withoutRoutes = makeApp(async () => {
+      throw new Error("unexpected route load");
+    }, loadStats);
+    const res = await withoutRoutes.request(
+      "/v1/threshold?latitude=35&longitude=180&mode=walk&value=100",
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({
+      geometry: { type: "MultiPolygon", coordinates: [] },
+      properties: { reached: false, minutes: 60, stats: { census: { population: 0 } } },
+    });
+  });
+
   const get = async (query: string) =>
     json(
       await app.request(
@@ -348,6 +390,38 @@ describe("POST /v1/stats with points", () => {
     expect(body.routing_source).toBeUndefined();
   });
 
+  it("returns an empty isochrone without a route source when every point is outside", async () => {
+    const { status, body } = await compare({
+      points: [{ latitude: 35, longitude: 180 }],
+      isochrone: { minutes: 10 },
+      geometry: true,
+    });
+    expect(status).toBe(200);
+    expect(body.routing_source).toBeUndefined();
+    expect(body.features).toMatchObject([
+      {
+        geometry: { type: "MultiPolygon", coordinates: [] },
+        properties: { stats: { census: { population: 0 } } },
+      },
+    ]);
+  });
+
+  it("keeps an empty isochrone alongside points within the road network", async () => {
+    const { status, body } = await compare({
+      points: [{ latitude: 35, longitude: 180 }, AT, { latitude: -90, longitude: 139 }],
+      isochrone: { minutes: 10 },
+      geometry: true,
+    });
+    expect(status).toBe(200);
+    for (const i of [0, 2]) {
+      expect(body.features[i]).toMatchObject({
+        geometry: { type: "MultiPolygon", coordinates: [] },
+        properties: { stats: { census: { population: 0 } } },
+      });
+    }
+    expect(body.features[1]?.properties.stats.census.population).toBeGreaterThan(0);
+  });
+
   it("takes the walk along the road, and returns the areas when asked", async () => {
     const { status, body } = await compare({
       points: [AT],
@@ -384,6 +458,6 @@ describe("POST /v1/stats with points", () => {
     expect(
       [many, driving, fifteen, long, meshes, both, neither, center].map((r) => r.status),
     ).toEqual([400, 400, 200, 400, 400, 400, 400, 400]);
-    expect(driving.body.error.message).toContain("5 地点");
+    expect(driving.body.error.message).toContain("5 points");
   });
 });

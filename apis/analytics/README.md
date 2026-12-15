@@ -11,7 +11,7 @@ Queria の分析の API（`analytics.queria.io`）。利用者が決めた範囲
 
 ## API
 
-API キーは [queria.io](https://queria.io/settings/developer-keys) で発行し、`Authorization: Bearer` で渡します（`key` のクエリで渡せるのは、Origin を登録したブラウザ用のキーだけです）。地点は `latitude`（−90〜90）・`longitude`（−180〜180）の数値、円の半径は `radius`（m）で渡します。仕様は `/openapi.json`、画面は `/docs` で見られます。
+API キーは [queria.io](https://queria.io/settings/developer-keys) で発行し、`Authorization: Bearer` で渡します（`key` のクエリで渡せるのは、Origin を登録したブラウザ用のキーだけです）。地点は `latitude`（−90〜90）・`longitude`（−180〜180）の数値、円の半径は `radius`（m）で渡します。エラーの `message` は英語です。仕様は `/openapi.json`、画面は `/docs` で見られます。
 
 ### 範囲の中の値（/v1/stats）
 
@@ -19,7 +19,7 @@ API キーは [queria.io](https://queria.io/settings/developer-keys) で発行�
 
 - `census`: 令和2年国勢調査の 250m メッシュ統計の人口・男女・年齢区分（15 歳未満・15〜64 歳・65 歳以上・75 歳以上・85 歳以上・95 歳以上、それぞれ男女別）・外国人人口・世帯数・世帯人員（1 人〜7 人以上）・核家族世帯・高齢単身世帯・高齢夫婦世帯・6 歳未満や 65 歳以上の世帯員のいる世帯。秘匿のメッシュは年齢や世帯の種類の内訳が無いので、内訳の合計が `population`・`households` に届かないことがあります
 - `facilities`: 範囲の中の閉店を除いた店舗・施設の件数（Queria の poi。自治体の台帳・公的な施設一覧・公式の店舗一覧・Overture Maps を突き合わせて重複を除いたもの）（全体・飲食・食料品・買い物・医療・教育）。範囲に丸ごと入るメッシュは `profile.indicators_by_mesh_250m` の件数を合計し、端のメッシュは `profile.facilities` の施設の位置が範囲に入るかで数えます。按分はしません
-- `meshes`: 重なる 250m メッシュごとのコード・割合と、按分する前のメッシュの人口・世帯・施設の件数、人口・高齢化率・施設の件数の全国・同じ都道府県・同じ市区町村の 250m メッシュの中のパーセンタイル（`percentile`）。地図にメッシュを塗るときに使います
+- `meshes`: 重なる 250m メッシュごとのコード・割合と、按分する前のメッシュの人口・世帯・施設の件数、人口・高齢化率・施設の件数の全国・同じ都道府県・同じ市区町村の 250m メッシュの中のパーセンタイル（`percentile`）。地域メッシュの範囲外のセルは含めません。地図にメッシュを塗るときに使います
 
 円や手で描いた範囲の中の値は `/v1/stats` で返します。`stats` を省くと `census` を返します。
 
@@ -41,9 +41,9 @@ curl -X POST "https://analytics.queria.io/v1/stats" -H "Authorization: Bearer $Q
 curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://analytics.queria.io/v1/threshold?latitude=35.6713&longitude=139.3952&target=population&value=30000&mode=walk"
 ```
 
-応答の `properties` に `minutes` か `radius`、上限（徒歩 60 分・車 30 分・半径 10km）までに届いたか（`reached`）、その範囲の `stats` を返します。範囲は広げても値が減らないので、1・2・4・8… と倍にして届く段を見つけ、その間を二分探索します。到達圏は上限の 1/4 の分数まで 1 回探索して輪郭だけ引き直し（`isochroneLevels`）、届かなければ上限まで探索し直します。そのため同じ分数の routes.queria.io の `/v1/isochrone` と輪郭が格子の間隔ほどずれることがあります。日野駅付近（139.3952, 35.6713）では、人口 3 万人に届く円は半径 1,050m、人口 1 万人に届く徒歩は 10 分でした。
+応答の `properties` に `minutes` か `radius`、上限（徒歩 60 分・車 30 分・半径 10km）までに届いたか（`reached`）、その範囲の `stats` を返します。道路網の対象外の地点や道に寄せられない地点では、徒歩・車の到達圏は空になり、`reached` は `false` になります。範囲は広げても値が減らないので、1・2・4・8… と倍にして届く段を見つけ、その間を二分探索します。到達圏は上限の 1/4 の分数まで 1 回探索して輪郭だけ引き直し（`isochroneLevels`）、届かなければ上限まで探索し直します。そのため同じ分数の routes.queria.io の `/v1/isochrone` と輪郭が格子の間隔ほどずれることがあります。日野駅付近（139.3952, 35.6713）では、人口 3 万人に届く円は半径 1,050m、人口 1 万人に届く徒歩は 10 分でした。
 
-候補地を比較するときは、`POST /v1/stats` に `points`（20 地点まで）と、円の `radius` か到達圏の `isochrone` を渡します。地点ごとに範囲を作って順に集計するため、1 回の計算量を 20 地点分までに抑えます。どの地点にも同じ形の円か到達圏を取り、その中の `stats`（`census`・`facilities`）を地点ごとに返します。値は `/v1/stats` と同じです。候補地の点数付け（どの値をどれだけ重く見るか）は使う側で決めます。
+候補地を比較するときは、`POST /v1/stats` に `points`（20 地点まで）と、円の `radius` か到達圏の `isochrone` を渡します。地点ごとに範囲を作って順に集計するため、1 回の計算量を 20 地点分までに抑えます。道路網の対象外の地点も入力順に残し、到達圏を空として集計します。各地点に同じ条件で円か到達圏を取り、その中の `stats`（`census`・`facilities`）を地点ごとに返します。値は `/v1/stats` と同じです。候補地の点数付け（どの値をどれだけ重く見るか）は使う側で決めます。
 
 ```bash
 curl -X POST "https://analytics.queria.io/v1/stats" -H "Authorization: Bearer $QUERIA_API_KEY" -H "Content-Type: application/json" \

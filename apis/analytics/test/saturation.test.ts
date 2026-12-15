@@ -1,7 +1,15 @@
 import { meshCell, meshCode } from "@queria-io/routes";
 import { describe, expect, it } from "vitest";
 
-import { cellsWithin, rankSaturation, type SaturationTable, saturationAt } from "../src/saturation";
+import {
+  cellsInside,
+  cellsWithin,
+  pointCodes,
+  rankSaturation,
+  type SaturationTable,
+  saturationAt,
+} from "../src/saturation";
+import { circle } from "../src/area";
 import { makeApp } from "../src/index";
 
 const CENTER = { lng: 139.3952, lat: 35.6713 };
@@ -20,6 +28,14 @@ const codeAt = (i: number, j: number) => {
 };
 
 describe("cellsWithin", () => {
+  it("excludes out-of-grid cells from both targets and catchments", () => {
+    expect(cellsWithin({ lng: 0, lat: 35 }, 500)).toEqual([]);
+    expect(cellsInside(circle(0, 35, 500))).toEqual([]);
+    const codes = pointCodes([{ lng: 110, lat: 35 }], 500);
+    expect(codes.length).toBeGreaterThan(0);
+    for (const code of codes) expect(code).toMatch(/^5210\d{6}$/);
+  });
+
   it("keeps the meshes whose centers are within the radius", () => {
     expect(cellsWithin(at(0, 0), 100)).toHaveLength(1);
     // 東西 281m・南北 231m 隣のメッシュまで入る
@@ -180,7 +196,11 @@ const get = (query: string) => app.request(`/v1/saturation?${query}`, {}, env);
 
 describe("GET /v1/saturation", () => {
   it("checks the mesh count before expanding a large bbox and handles the poles", async () => {
-    expect((await get("bbox=-180,-90,180,90&industry=58")).status).toBe(400);
+    const large = await get("bbox=-180,-90,180,90&industry=58");
+    expect(large.status).toBe(400);
+    expect(await large.json()).toMatchObject({
+      error: { code: "invalid_request", message: "bbox: select at most 4,000 250m meshes" },
+    });
     const res = await get("latitude=90&longitude=-180&industry=58");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ meshes: [] });
