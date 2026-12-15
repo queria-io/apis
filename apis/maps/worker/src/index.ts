@@ -32,7 +32,7 @@ import { assetArchive, assetMetadata, forgetAsset, tileExtent } from "./asset-ti
 import type { Store } from "@queria-io/fdl";
 import { mapStyle, parseOverlays, parsePoiGroups, type StyleTileset, type Theme } from "./style";
 import { POI_SPRITE } from "./poi-sprite";
-import { embedHtml, embedOptions, type EmbedPlace } from "./embed";
+import { EMBED_LANGUAGE, embedHtml, embedOptions, type EmbedPlace } from "./embed";
 import { checkKey, errorBody, keyOf, type KeyService } from "@queria-io/api-kit";
 import { renderPng, staticHtml, staticOptions } from "./static";
 import type { BrowserWorker } from "@cloudflare/puppeteer";
@@ -368,6 +368,7 @@ async function findPlace(
   const placesUrl = new URL("https://places.queria.io/v1/autocomplete");
   placesUrl.searchParams.set("q", q);
   placesUrl.searchParams.set("limit", "1");
+  placesUrl.searchParams.set("language", EMBED_LANGUAGE);
   const found = await lookup<PlacesBody>(places, placesUrl, request, (body) => {
     const p = body.results?.[0];
     const lngLat = p ? finite(p.longitude, p.latitude) : null;

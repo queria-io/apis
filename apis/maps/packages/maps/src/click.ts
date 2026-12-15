@@ -7,7 +7,7 @@ import type { Map } from "./map.js";
 import { el, isJapanese, placeCard, PoiPanel } from "./poi.js";
 import { profileCard, readProfile } from "./profile.js";
 import { fromLngLat, type Position } from "./position.js";
-import { nearbyPlaces, PLACES_ORIGIN } from "./services.js";
+import { nearbyPlaces, placeDetails, PLACES_ORIGIN } from "./services.js";
 
 /**
  * "profile": what Queria knows of the point and its small area (profile.queria.io, three answers a click).
@@ -74,7 +74,7 @@ export const watchClick = (map: Map, action: ClickAction, onError?: (error: unkn
     const open = (p: Near) => {
       const mine = ++last;
       panel.open(placeCard(p));
-      if (p.placeId) api.place(p.placeId).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
+      if (p.placeId) placeDetails(api, p.placeId).then(({ place }) => mine === last && panel.open(placeCard(place)), fail);
     };
     show(nearbyList(null, open));
     nearbyPlaces(api, { latitude: at.latitude, longitude: at.longitude, radius: NEARBY_RADIUS }).then(

@@ -30,6 +30,12 @@ const json = async <T>(res: Response): Promise<T> => {
   return res.json() as Promise<T>;
 };
 
+/** Use the same language as the search box and place cards. */
+export const pageLanguage = (): "ja" | "en" => {
+  const lang = globalThis.document?.documentElement.lang || globalThis.navigator?.language || "ja";
+  return lang.toLowerCase().startsWith("ja") ? "ja" : "en";
+};
+
 // The client converts the response keys to camelCase. Check the list before using it.
 const placeResults = <T extends Suggestion>(body: object): T[] => {
   if (!("results" in body) || !Array.isArray(body.results)) throw new Error("Expected an array of place results");
@@ -41,12 +47,15 @@ export const searchPlaces = async (
   q: string,
   { key, signal, near }: { key?: string; signal?: AbortSignal; near?: Position } = {},
 ): Promise<Place[]> => {
-  const query = near ? { q, latitude: near.latitude, longitude: near.longitude } : { q };
+  const query = { q, language: pageLanguage(), latitude: near?.latitude, longitude: near?.longitude };
   return places({ key, api: PLACES_ORIGIN }).autocomplete(query, { signal }).then(placeResults<Suggestion>);
 };
 
-export const nearbyPlaces = (api: ReturnType<typeof places>, query: NearbyQuery): Promise<Near[]> =>
-  api.nearby(query).then(placeResults<Near>);
+export const nearbyPlaces = (api: ReturnType<typeof places>, query: Omit<NearbyQuery, "language">): Promise<Near[]> =>
+  api.nearby({ ...query, language: pageLanguage() }).then(placeResults<Near>);
+
+export const placeDetails = (api: ReturnType<typeof places>, id: string) =>
+  api.place(id, { language: pageLanguage() });
 
 /** The route through the points in order (2 to 10) */
 export const findRoute = async (points: readonly Position[], { key, mode = "walk" }: { key?: string; mode?: TravelMode } = {}): Promise<Route> => {

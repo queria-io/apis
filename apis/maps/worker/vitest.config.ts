@@ -26,7 +26,9 @@ export default defineConfig({
         serviceBindings: {
           DATA_GATEWAY: () => new Response("Not Found", { status: 404 }),
           PLACES: (request) => {
-            const q = new URL(request.url).searchParams.get("q");
+            const params = new URL(request.url).searchParams;
+            if (params.get("language") !== "ja") return new Response(null, { status: 400 });
+            const q = params.get("q");
             if (q === "上限") return Response.json({ error: "rate_limited" }, { status: 429 });
             const results =
               q === "東京駅"
