@@ -241,7 +241,21 @@ it("仕様書を出す", async () => {
       schemas: {
         AutocompleteResponse: { required: ["results", "source"] },
         SearchResponse: { required: ["results", "source"] },
-        NearbyResponse: { properties: { results: { type: "array" } } },
+        NearbyResponse: {
+          properties: {
+            results: {
+              type: "array",
+              items: {
+                allOf: expect.arrayContaining([
+                  expect.objectContaining({
+                    properties: { distance: expect.objectContaining({ type: "integer" }) },
+                    required: ["distance"],
+                  }),
+                ]),
+              },
+            },
+          },
+        },
         PlacesBatchResponse: {
           properties: {
             results: {
@@ -286,13 +300,18 @@ it("仕様書を出す", async () => {
 describe("GET /v1/nearby", () => {
   const near = async (query: string) =>
     (await (await get(`/v1/nearby?${query}`)).json()) as {
-      results: { name: string; distance_m: number }[];
+      results: { name: string; distance: number }[];
     };
+
+  it("distance は検索の中心からの距離をメートル単位の整数で返す", async () => {
+    const body = await near("latitude=35.691&longitude=139.70&radius=500&type=train_station");
+    expect(body.results).toContainEqual(expect.objectContaining({ name: "新宿駅", distance: 111 }));
+  });
 
   it("近い順に距離つきで返す", async () => {
     const body = await near("latitude=35.69&longitude=139.70&radius=1000");
-    expect(body.results.map((p) => p.distance_m)).toEqual(
-      body.results.map((p) => p.distance_m).toSorted((a, b) => a - b),
+    expect(body.results.map((p) => p.distance)).toEqual(
+      body.results.map((p) => p.distance).toSorted((a, b) => a - b),
     );
     expect(body.results.map((p) => p.name)).toContain("新宿駅");
     expect(body.results.map((p) => p.name)).toContain("スターバックス 新宿南口店");

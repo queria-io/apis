@@ -1,5 +1,5 @@
 // Calls to Queria's APIs that the map uses: place search (places.queria.io) and routes (routes.queria.io).
-import { places, type Near, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
+import { places, type NearbyQuery, type Suggestion } from "@queria-io/client/places";
 
 import type { Position } from "./position.js";
 
@@ -8,6 +8,9 @@ export const ROUTES_ORIGIN = "https://routes.queria.io";
 
 /** A place the search found (a suggestion of places.queria.io) */
 export type Place = Suggestion;
+
+/** A nearby place with its distance from the center in meters. */
+export type Near = Suggestion & { distance: number };
 
 export type TravelMode = "walk" | "car";
 

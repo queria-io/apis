@@ -607,7 +607,10 @@ export const makeApp = (load: Load) => {
               .object({
                 results: z.array(
                   Suggestion.extend({
-                    distance_m: z.number().int().openapi({ description: "中心からの距離 (m)" }),
+                    distance: z.number().int().openapi({
+                      description:
+                        "検索の中心 (bbox の場合は範囲の中央) からの距離。単位はメートル",
+                    }),
                   }),
                 ),
                 next_cursor: z.string().nullable().openapi({
@@ -663,7 +666,7 @@ export const makeApp = (load: Load) => {
     const places = found.slice(offset, offset + n);
     return c.json(
       {
-        results: places.map((p) => ({ ...suggestion(p, language), distance_m: p.distance_m })),
+        results: places.map((p) => ({ ...suggestion(p, language), distance: p.distance })),
         next_cursor:
           found.length > offset + n && offset + n <= MAX_OFFSET
             ? encodeCursor({ offset: offset + n })

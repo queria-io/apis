@@ -1,13 +1,13 @@
 // What a click on the ground (not on a place) does: open the profile of the point, list the places around it, or
 // hand the IDs there to a function. A click on a place always opens the place's card (poi.ts)
-import { places, type Near } from "@queria-io/client/places";
+import { places } from "@queria-io/client/places";
 import type { MapMouseEvent } from "maplibre-gl";
 import { addAreaLayers, featuresAtPixel, PLACE_LAYERS, type MapFeatures } from "./features.js";
 import type { Map } from "./map.js";
 import { el, isJapanese, placeCard, PoiPanel } from "./poi.js";
 import { profileCard, readProfile } from "./profile.js";
 import { fromLngLat, type Position } from "./position.js";
-import { nearbyPlaces, placeDetails, PLACES_ORIGIN } from "./services.js";
+import { type Near, nearbyPlaces, placeDetails, PLACES_ORIGIN } from "./services.js";
 
 /**
  * "profile": what Queria knows of the point and its small area (profile.queria.io, three answers a click).
@@ -33,7 +33,7 @@ export const nearbyList = (list: readonly Near[] | null, open: (place: Near) => 
   box.append(
     ...list.map((p) => {
       const row = el("button", "display:block;width:100%;text-align:left;border:0;border-top:1px solid #eee;background:none;padding:6px 0;cursor:pointer;font:inherit;color:inherit");
-      row.append(el("div", "font-weight:500", p.name), el("div", "color:#666;font-size:12px", `${p.typeLabel} ・ ${p.distanceM} m`));
+      row.append(el("div", "font-weight:500", p.name), el("div", "color:#666;font-size:12px", `${p.typeLabel} ・ ${p.distance} m`));
       row.addEventListener("click", () => open(p));
       return row;
     }),
