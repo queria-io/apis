@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 
 import { ApiError, ERROR_STATUS, type ErrorCode, errorResponse, Unavailable } from "./errors";
 import { checkKey, type KeyCheck, type KeyService } from "./keys";
+import { checkParameters } from "./parameters";
 
 export const ErrorSchema = z
   .object({ error: z.object({ code: z.string(), message: z.string() }) })
@@ -72,6 +73,8 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
     defaultHook: (result, c) => {
       if (result.success) return undefined;
       const { issues } = result.error;
+      const unknown = issues.find((issue) => issue.code === "unrecognized_keys");
+      if (unknown) return fail("invalid_request", `Unknown parameter: ${unknown.keys[0]}`);
       const issue = issues[0];
       return fail(
         "invalid_request",
@@ -80,6 +83,9 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
       );
     },
   });
+  const register = app.openapi;
+  app.openapi = (route, handler, hook) =>
+    register(checkParameters(route, options?.sessionPaths ?? []), handler, hook);
   app.onError((err) => {
     if (err instanceof ApiError) return errorResponse(err);
     // Hono throws 400 when the body is not JSON, before validation

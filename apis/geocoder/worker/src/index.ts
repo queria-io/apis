@@ -325,7 +325,7 @@ const reverseRoute = createRoute({
     200: { content: { "application/json": { schema: ReverseResult } }, description: "判定の結果" },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "座標が範囲外か数値でない",
+      description: "座標が範囲外か数値でない、または未定義のパラメータ (unknown parameters) がある",
     },
     ...KEY_RESPONSES,
     500: {
@@ -839,7 +839,8 @@ const forwardRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "住所が空か 100 文字を超える、またはパラメータが不正",
+      description:
+        "住所が空か 100 文字を超える、またはパラメータが不正 (unknown parameters を含む)",
     },
     ...KEY_RESPONSES,
     500: {
@@ -1089,7 +1090,7 @@ const BATCH_RESPONSES = {
   },
   400: {
     content: { "application/json": { schema: ErrorSchema } },
-    description: "パラメータが不正",
+    description: "パラメータが不正 (unknown parameters を含む)",
   },
   ...KEY_RESPONSES,
   500: {
@@ -1352,7 +1353,8 @@ const autocompleteRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "住所が空か 100 文字を超える、またはクエリパラメータが不正",
+      description:
+        "住所が空か 100 文字を超える、またはクエリパラメータが不正 (unknown parameters を含む)",
     },
     ...KEY_RESPONSES,
     500: {
@@ -1514,7 +1516,8 @@ const codesRoute = createRoute({
     200: { content: { "application/json": { schema: CodeResult } }, description: "変換の結果" },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "体系が無いか、コードの形が体系と合わない",
+      description:
+        "体系が無いか、コードの形が体系と合わない、または未定義のパラメータ (unknown parameters) がある",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -1656,7 +1659,7 @@ const regroupRoute = createRoute({
     400: {
       content: { "application/json": { schema: ErrorSchema } },
       description:
-        "コードの形が合わないか、同じ市区町村を 2 度、または政令指定都市とその区を両方渡した",
+        "コードの形が合わない、同じ市区町村を 2 度渡した、政令指定都市とその区を両方渡した、または未定義のパラメータ (unknown parameters) がある",
     },
     ...KEY_RESPONSES,
     500: {

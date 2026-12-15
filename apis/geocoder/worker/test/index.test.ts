@@ -282,7 +282,7 @@ describe("API キーと入力補助の session", () => {
     },
   );
 
-  it("逆引きでは session を無視する", async () => {
+  it("逆引きではキーの照合に session を渡さない", async () => {
     const KEYS = { check: check() };
     const res = await app.request(
       `/v1/reverse?${at(0.25, 0.75)}&session=abc_1234`,
@@ -301,6 +301,16 @@ describe("/v1/forward", () => {
     const base = "https://geocoder.test/v1/forward?address=%E6%9D%B1%E4%BA%AC";
     expect((await exports.default.fetch(`${base}&include=foo`)).status).toBe(400);
     expect((await exports.default.fetch(`${base}&format=xml`)).status).toBe(400);
+  });
+
+  it("未定義のクエリパラメータは 400", async () => {
+    const response = await exports.default.fetch(
+      "https://geocoder.test/v1/forward?address=%E6%9D%B1%E4%BA%AC&limt=5",
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: limt" },
+    });
   });
 
   it("limit が範囲外なら 400", async () => {
