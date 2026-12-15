@@ -2,6 +2,8 @@
 let
     // API キー。queria.io の設定の「キー」で「APIキー」を選び「Webページで使う」にチェックを入れずに作ったものに置き換える
     ApiKey = "qa_...",
+    // 市区町村を絞り込む場合は、5 桁または 6 桁のコードを文字列で指定する
+    LocalGovernmentCode = null,
     Source = Excel.CurrentWorkbook(){[Name = "住所"]}[Content],
     // 1 回の呼び出しに 25 件まで。API は住所と同じ順・同じ数で返し、空の住所は結果が空になる
     Post = (batch as list) as list =>
@@ -18,7 +20,7 @@ let
                             [
                                 addresses = batch,
                                 include = "ids,codes,small_area"
-                            ]
+                            ] & (if LocalGovernmentCode = null then [] else [local_government_code = LocalGovernmentCode])
                         )
                     ]
                 )

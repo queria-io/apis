@@ -9,6 +9,8 @@
 3. 「詳細エディター」に [`geocode.pq`](geocode.pq) の中身を貼り付け、`ApiKey = "qa_..."` の `qa_...` を API キーに置き換えて「完了」を押し、「閉じて読み込む」を押す。API キーは [queria.io の設定の「キー」](https://queria.io/settings/keys) でログインし、「APIキー」を選び、「Webページで使う」にチェックを入れずに作る
 4. 初回は接続の確認が出るので、`https://geocoder.queria.io` への匿名アクセスを許可する
 
+市区町村を絞り込むには、クエリの `LocalGovernmentCode = null` を `LocalGovernmentCode = "131016"` のように書き換えます。5 桁の市区町村コードと 6 桁の全国地方公共団体コードを指定でき、6 桁の場合は API が検査数字を確認します。
+
 住所を足したり直したりしたら、「データ」→「すべて更新」を押す。
 
 ## 結果

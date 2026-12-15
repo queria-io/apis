@@ -401,9 +401,9 @@ const invalidMessage = (issues: readonly Issue[], path: string): string => {
   }
   if (at("max_level")) return `max_level must be one of ${PUBLIC_MAX_LEVELS.join(", ")}`;
   if (at("format")) return "format must be json, geojson or csv";
-  if (at("prefecture_code") || at("city_code")) {
-    return "prefecture_code must be 2 digits and city_code 5 or 6 digits";
-  }
+  if (at("prefecture_code")) return "prefecture_code must be 2 digits";
+  const codeIssue = issues.find((i) => i.path.includes("local_government_code"));
+  if (codeIssue) return `local_government_code: ${codeIssue.message}`;
   if (at("addresses")) return `Pass addresses as an array of 1 to ${BATCH_MAX} strings`;
   return "Pass latitude and longitude as numbers";
 };
@@ -658,7 +658,7 @@ const GeocodeResult = z
       .openapi({ description: "全国地方公共団体コード (6 桁、検査数字つき)" }),
     ambiguous: z.boolean().openapi({
       description:
-        "住所から 1 つに決められない候補が複数あり、そのうち 1 つを選んだか。市区町村名の無い住所で同じ町名を持つ市区町村が複数あるときと、地番に甲乙丙丁が書かれておらず、甲乙丙丁の違いだけの地番が複数あるときに true になる。市区町村は prefecture_code・city_code で絞れる",
+        "住所から 1 つに決められない候補が複数あり、そのうち 1 つを選んだか。市区町村名の無い住所で同じ町名を持つ市区町村が複数あるときと、地番に甲乙丙丁が書かれておらず、甲乙丙丁の違いだけの地番が複数あるときに true になる。市区町村は prefecture_code・local_government_code で絞れる",
     }),
     candidates: z.number().int().openapi({
       description:
@@ -757,23 +757,22 @@ const prefectureCodeParam = z
     },
     example: "25",
   });
-const cityCodeParam = z
+const localGovernmentCode = z
   .string()
-  .regex(/^\d{5,6}$/)
-  .optional()
-  .openapi({
-    param: {
-      name: "city_code",
-      in: "query",
-      description:
-        "全国地方公共団体コード (5 桁か 6 桁)。渡すと、その市区町村の結果だけを返す。prefecture_code より優先する",
-    },
-    example: "25207",
-  });
+  .regex(/^\d{5,6}$/, "Expected 5 or 6 digits")
+  .refine((code) => code.length !== 6 || code === lgCodeOf(code.slice(0, 5)), "Invalid check digit")
+  .optional();
 
-/** 結果を絞る地域。市区町村コードの頭 5 桁か都道府県コード */
-const areaOf = (prefecture_code?: string, city_code?: string) =>
-  city_code?.slice(0, 5) ?? prefecture_code;
+const localGovernmentCodeDescription =
+  "5 桁の市区町村コードか 6 桁の全国地方公共団体コードで市区町村を絞ります。6 桁目の検査数字が合わない場合は 400 invalid_request を返します。prefecture_code より優先します。";
+const localGovernmentCodeParam = localGovernmentCode.openapi({
+  param: {
+    name: "local_government_code",
+    in: "query",
+    description: localGovernmentCodeDescription,
+  },
+  example: "131016",
+});
 
 const forwardLimitDescription =
   "一致の度合いが最も高い候補だけを返すため、住所ごとの limit (1〜10) の既定値を 1 件にしています。市区町村名のない住所では、町名から推定して照合する市区町村を最大 10 件に絞るため、limit の上限も 10 件です。";
@@ -812,7 +811,7 @@ const forwardRoute = createRoute({
         }),
       limit: limitParam,
       prefecture_code: prefectureCodeParam,
-      city_code: cityCodeParam,
+      local_government_code: localGovernmentCodeParam,
       include: includeParam(INCLUDE_DOCS),
       format: z
         .enum(["json", "geojson", "csv"])
@@ -931,7 +930,7 @@ type ForwardOptions = {
   limit?: number;
   include?: string;
   prefecture_code?: string;
-  city_code?: string;
+  local_government_code?: string;
 };
 
 type Answered = Awaited<ReturnType<typeof answer>>;
@@ -958,7 +957,7 @@ const forwardOne = async (
 const forwardItems = async (env: Env, addresses: readonly string[], options: ForwardOptions) => {
   const groups = parseInclude(options.include);
   if (groups === null) return { error: `include takes ${INCLUDES.join(", ")}` } as const;
-  const area = areaOf(options.prefecture_code, options.city_code);
+  const area = options.local_government_code?.slice(0, 5) ?? options.prefecture_code;
   const limit = options.limit ?? 1;
   // 1 件ずつ照合する。読み口は一括で 1 つにし、同じ市区町村の行は一括の中で 1 回だけ読む
   const answered = await tryCatchAsync(async () => {
@@ -1126,11 +1125,9 @@ const batchRoute = createRoute({
                 .regex(/^\d{2}$/)
                 .optional()
                 .openapi({ description: "/v1/forward と同じ。全部の住所に効く" }),
-              city_code: z
-                .string()
-                .regex(/^\d{5,6}$/)
-                .optional()
-                .openapi({ description: "/v1/forward と同じ。全部の住所に効く" }),
+              local_government_code: localGovernmentCode.openapi({
+                description: `${localGovernmentCodeDescription}すべての住所に適用します。`,
+              }),
             })
             .openapi("BatchRequest"),
         },
@@ -1161,7 +1158,7 @@ const batchGetRoute = createRoute({
       limit: limitParam,
       include: includeParam(INCLUDE_DOCS),
       prefecture_code: prefectureCodeParam,
-      city_code: cityCodeParam,
+      local_government_code: localGovernmentCodeParam,
     }),
   },
   responses: BATCH_RESPONSES,
