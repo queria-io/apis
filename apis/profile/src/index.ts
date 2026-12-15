@@ -17,7 +17,7 @@ import { checkRequest, findFinancials, isCountry } from "./financials";
 import { DOCS_HTML, openapi } from "./openapi";
 import { type ReadLog } from "./parquet";
 import { MAX_POINT_BATCH, pointInclude } from "./point-options";
-import { findPoint, type PointEnv } from "./points";
+import { findPoint, type PointEnv, pointSources } from "./points";
 import { findAreas, findCompanies } from "./profile";
 import { loadIndex, storeAt } from "./source";
 
@@ -123,7 +123,9 @@ app.get("/v1/points", async (c) => {
   const include = pointInclude(query.get("include") ?? undefined);
   const p = coordinates(c.req.query("latitude"), c.req.query("longitude"));
   if (!p) return reject("invalid_request", INVALID_POINT);
-  return c.json(await findPoint(envOf(c), p.longitude, p.latitude, c.get("log"), include));
+  return c.json(
+    await findPoint(pointSources(envOf(c)), p.longitude, p.latitude, c.get("log"), include),
+  );
 });
 
 app.post("/v1/points/batch", async (c) => {
@@ -133,7 +135,7 @@ app.post("/v1/points/batch", async (c) => {
   for (const point of list) {
     if (isObject(point)) rejectUnknown(point, POINT_KEYS);
   }
-  const env = envOf(c);
+  let sources: ReturnType<typeof pointSources> | undefined;
   // 浸水の多角形を全地点分同時に展開しないよう、2 地点ずつ処理する。
   const results = [];
   for (let i = 0; i < list.length; i += 2) {
@@ -142,7 +144,8 @@ app.post("/v1/points/batch", async (c) => {
         const p = isObject(point) ? coordinates(point.latitude, point.longitude) : null;
         if (!p) return { point, error: { code: "invalid_request", message: INVALID_POINT } };
         // 1 点の読み出しの失敗で、ほかの点の結果まで 500 にしない
-        return findPoint(env, p.longitude, p.latitude, c.get("log"), include).catch(
+        sources ??= pointSources(envOf(c));
+        return findPoint(sources, p.longitude, p.latitude, c.get("log"), include).catch(
           (e: unknown) => {
             console.error(e);
             return { point: p, error: { code: "internal", message: "Server error" } };

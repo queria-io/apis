@@ -184,6 +184,7 @@ Queria のほかの API の Worker は、この API を service binding (entrypo
 
 - Cloudflare Workers の 1 本 (queria-profile) で、profile.queria.io で受ける。DuckDB もデータベースも使わない
 - `/v1/*` は API キーを照合してから処理する (`@queria-io/api-kit`)。キーは `Authorization: Bearer` で受け (`key` のクエリは Origin を登録したブラウザ用のキーだけ)、照合と回数の上限は queria.io の照合の Worker (`queria-api-keys`) を service binding (`KEYS`) で呼んで決める。無料のキーは 1 分 300 回・1 日 5 万回、Pro のキーは 1 分 3,000 回。キーなしと無効なキーは 401、止めたキーと登録していない Origin は 403、上限を超えると 429 で、どれもデータを読む前に返す。`KEYS` が無いとき (セルフホスト・`pnpm dev`) は照合しない
+- 地点バッチは最初の有効な地点で `point_profile` と `elevation` の索引をそれぞれ 1 回だけ取得し、全地点で共有する。処理中に `main` が進んでも、各データセットの参照バージョンは変わらない。成功した各要素の `source.version` は共通の `point_profile` のバージョンを返す
 - バッチの上限は地域・法人が 100 件、地点が一律 50 件。多角形を同時に展開する量を抑えるため、地点は 2 件ずつ処理する。テストの各地点で Worker を起動し直し、最初の `findPoint` の `ReadLog.reads`（Parquet、境界・標高タイルの読み取り。目録と認証は除く）を測った。
 
   | 地点 | 既定 | 全指定 |

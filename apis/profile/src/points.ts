@@ -197,9 +197,20 @@ const inundationOf = (hazard: Hazard, rows: Row[]): Inundation | null => {
 
 export type PointProfile = Awaited<ReturnType<typeof findPoint>>;
 
+/** 最初の有効な地点で両方の索引の取得を開始し、同じリクエストの全地点で共有する。 */
+export const pointSources = (env: PointEnv) => {
+  const at = storeAt(env);
+  return {
+    index: loadIndex(at, env.POINT_PROFILE_SOURCE, env.waitUntil),
+    elevation: loadIndex(at, env.ELEVATION_SOURCE, env.waitUntil),
+    boundaries: env.BOUNDARIES,
+    boundaryKey: `boundaries/${env.BOUNDARY_TILES_FILE}`,
+  };
+};
+
 /** 1 地点の属性 */
 export const findPoint = async (
-  env: PointEnv,
+  sources: ReturnType<typeof pointSources>,
   lng: number,
   lat: number,
   log: ReadLog,
@@ -207,11 +218,9 @@ export const findPoint = async (
 ) => {
   const hazards: Hazard[] = ["flood", ...EXTRA_HAZARDS.filter((h) => include.has(h))];
   const [index, areas, elevation] = await Promise.all([
-    loadIndex(storeAt(env), env.POINT_PROFILE_SOURCE, env.waitUntil),
-    resolveAreas(env.BOUNDARIES, `boundaries/${env.BOUNDARY_TILES_FILE}`, lng, lat, log),
-    loadIndex(storeAt(env), env.ELEVATION_SOURCE, env.waitUntil).then((i) =>
-      elevationAt(i, lng, lat, log),
-    ),
+    sources.index,
+    resolveAreas(sources.boundaries, sources.boundaryKey, lng, lat, log),
+    sources.elevation.then((i) => elevationAt(i, lng, lat, log)),
   ]);
   const [coverage, districts, zones, landslides, liquefaction] = await Promise.all([
     coverageOf(index, log),

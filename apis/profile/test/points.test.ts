@@ -4,8 +4,10 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 // test/make-point-fixture.py が point_profile のモデルを数か所に絞って作った表と、境界タイルの一部
 import files from "virtual:fixture";
 
+import * as elevation from "../src/elevation";
+import * as source from "../src/source";
 import * as parquet from "../src/parquet";
-import { findPoint } from "../src/points";
+import { findPoint, pointSources } from "../src/points";
 
 const ALL = "pluvial_flood,storm_surge,tsunami,landslide,liquefaction";
 const BASE = "https://profile.test/v1/points";
@@ -74,7 +76,13 @@ describe("地点", () => {
     async ({ groups }) => {
       const read = vi.spyOn(parquet, "findRows");
       try {
-        await findPoint(env, 139.831455, 35.679165, { reads: 0, bytes: 0 }, new Set(groups));
+        await findPoint(
+          pointSources(env),
+          139.831455,
+          35.679165,
+          { reads: 0, bytes: 0 },
+          new Set(groups),
+        );
         const keys = read.mock.calls.map(([, file]) => file.key);
         expect(keys).toHaveLength(2 + groups.length);
         for (const path of [
@@ -89,6 +97,39 @@ describe("地点", () => {
       }
     },
   );
+
+  it("2 地点ずつ処理する間に main が進んでも、地点と標高の索引をバッチ内で固定する", async () => {
+    const load = source.loadIndex;
+    const versions = new Map<string, number>();
+    const indexes = vi
+      .spyOn(source, "loadIndex")
+      .mockImplementation(async (at, path, waitUntil) => {
+        // 同じ索引を引き直すたびに新しいバージョンが返る。
+        const version = (versions.get(path) ?? 0) + 1;
+        versions.set(path, version);
+        return { ...(await load(at, path, waitUntil)), version: `${path}@${version}` };
+      });
+    const heights = vi.spyOn(elevation, "elevationAt");
+    try {
+      for (const version of [1, 2]) {
+        const response = await batch(5);
+        expect(response.status).toBe(200);
+        const { results } = await response.json<{ results: Point[] }>();
+        expect(results.map((r) => r.source.version)).toEqual(
+          Array(5).fill(`${env.POINT_PROFILE_SOURCE}@${version}`),
+        );
+        expect(heights.mock.calls.map(([index]) => index.version)).toEqual(
+          Array(5).fill(`${env.ELEVATION_SOURCE}@${version}`),
+        );
+        expect(indexes).toHaveBeenCalledTimes(2);
+        indexes.mockClear();
+        heights.mockClear();
+      }
+    } finally {
+      heights.mockRestore();
+      indexes.mockRestore();
+    }
+  });
 
   it("バッチで一部の組を指定した場合はその組だけを追加する", async () => {
     const response = await batch(2, "storm_surge,landslide");
