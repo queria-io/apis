@@ -289,7 +289,7 @@ const resultValues = (
   company: Company | null,
 ): (string | number | null)[] => {
   if (!answer) return emptyValues("invalid");
-  const top = answer.candidates[0];
+  const top = answer.results[0];
   return [
     top?.legal_entity_number ?? null,
     answer.status,
@@ -395,7 +395,7 @@ export const processChunk = async (
   const lookup = await openLookup(env);
   const companies = await Promise.all(
     answers.map((answer) => {
-      const top = answer.candidates[0];
+      const top = answer.results[0];
       return top ? lookup.company(top.legal_entity_number) : null;
     }),
   );

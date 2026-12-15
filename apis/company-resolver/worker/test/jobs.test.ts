@@ -74,6 +74,7 @@ describe("/v1/jobs", () => {
     });
     const res = await app.request(`/v1/jobs/${job.id}/result`, {}, env);
     expect(res.status).toBe(200);
+    expect(res.headers.get("X-Data-Version")).toBe("local");
     const text = await res.text();
     expect(text.split("\r\n")).toEqual([
       "﻿id,name,address,legal_entity_number,status,same_name_count,resolved_name,postal_code,prefecture,city,street_number,local_government_code,name_evidence,invoice_registration_number,invoice_status",
