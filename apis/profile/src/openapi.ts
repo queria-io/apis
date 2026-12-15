@@ -52,56 +52,141 @@ const ERRORS = {
   500: error("サーバーの問題 (code: internal)"),
 };
 
+const indicatorDescriptions: Record<string, string> = {
+  area: "面積（m²）",
+  census_population: "人口（人）",
+  census_population_2020: "2020 年の人口（人）",
+  census_households: "世帯数（世帯）",
+  census_population_under_15: "15 歳未満の人口（人）",
+  census_population_15_64: "15〜64 歳の人口（人）",
+  census_population_65_over: "65 歳以上の人口（人）",
+  census_population_75_over: "75 歳以上の人口（人）",
+  census_aged_65_over_rate: "65 歳以上の人口の割合（%）",
+  registry_population: "住民基本台帳の人口（人）",
+  registry_households: "住民基本台帳の世帯数（世帯）",
+  daytime_population: "昼間人口（人）",
+  daytime_population_ratio: "昼夜間人口比率（%）",
+  projected_population_2050: "2050 年の推計人口（人）",
+  projected_change_rate_2050: "2050 年の推計人口の増減率（%）",
+  net_migration: "転入超過数（人）",
+  births: "出生数（人）",
+  deaths: "死亡数（人）",
+  fiscal_capacity_index: "財政力指数（無次元）",
+  establishments: "事業所数（か所）",
+  employees: "従業者数（人）",
+  hospitals: "病院数（施設）",
+  hospital_beds: "病床数（床）",
+  general_clinics: "一般診療所数（施設）",
+  dental_clinics: "歯科診療所数（施設）",
+  facility_count: "施設数（件）",
+  food_count: "飲食施設数（件）",
+  grocery_count: "食料品店数（件）",
+  shopping_count: "買い物施設数（件）",
+  medical_count: "医療施設数（件）",
+  education_count: "教育施設数（件）",
+  nearest_station_passenger_count: "最寄り駅の乗降客数（人/日）",
+  employee_number: "従業員数（人）",
+  average_age: "平均年齢（歳）",
+  female_manager_ratio: "女性管理職の割合（%）",
+  subsidy_count: "補助金の件数（件）",
+  procurement_count: "調達の件数（件）",
+  census_population_density: "人口密度（人/km²）",
+  census_population_change_rate_5y: "5 年間の人口増減率（%）",
+  nearest_station_distance: "最寄り駅までの距離（m）",
+  residential_price_median: "住宅地の地価の中央値（円/m²）",
+  commercial_price_median: "商業地の地価の中央値（円/m²）",
+  capital_stock: "資本金（円）",
+  latest_net_sales: "直近の売上高（円）",
+  average_annual_salary: "平均年間給与（円）",
+  subsidy_total_amount: "補助金の合計額（円）",
+  procurement_total_amount: "調達の合計額（円）",
+};
+
+const financialUnit = (name: (typeof ITEMS)[number]) => {
+  switch (name) {
+    case "number_of_employees":
+      return "従業員数（人）";
+    case "total_issued_shares":
+      return "発行済株式数（株）";
+    case "basic_eps":
+    case "bps":
+    case "dividend_per_share":
+      return "1 株あたりの金額（日本は円/株、米国は currency の通貨/株）";
+    case "operating_margin":
+    case "roe":
+    case "roa":
+    case "equity_ratio":
+    case "revenue_growth":
+      return "比率（1 は 100%）";
+    default:
+      return "金額（日本は円、米国は currency の通貨）";
+  }
+};
+
 const indicators = (list: Indicator[]) =>
   object(
     Object.fromEntries(
-      list.map((i) => [i.name, ref(i.percentile ? "ValueWithPercentile" : "Value")]),
+      list.map((i) => [
+        i.name,
+        {
+          ...ref(i.percentile ? "ValueWithPercentile" : "Value"),
+          description: indicatorDescriptions[i.name],
+        },
+      ]),
     ),
   );
 
-const batch = (item: string, key: object, max: number, description: string, note?: string) => ({
-  post: {
-    summary: description,
-    ...(note ? { description: note } : {}),
-    requestBody: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: inputObject(
-            {
-              [item]: { ...key, maxItems: max },
-              ...(item === "points" && { include: pointIncludeSchema }),
-            },
-            [item],
-          ),
+const batch = (
+  result: "Area" | "Company" | "Point",
+  key: object,
+  max: number,
+  description: string,
+  note?: string,
+) => {
+  const item = result === "Point" ? "points" : "codes";
+  const identifier: Record<string, object> =
+    result === "Point" ? { point: {} } : { code: { type: "string" } };
+  return {
+    post: {
+      summary: description,
+      ...(note ? { description: note } : {}),
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: inputObject(
+              {
+                [item]: { ...key, maxItems: max },
+                ...(item === "points" && { include: pointIncludeSchema }),
+              },
+              [item],
+            ),
+          },
         },
       },
+      responses: {
+        200: json(
+          object({
+            results: {
+              type: "array",
+              items: {
+                oneOf: [
+                  result === "Point" ? ref(result) : { allOf: [ref(result), object(identifier)] },
+                  object({
+                    ...identifier,
+                    error: object({ code: { type: "string" }, message: { type: "string" } }),
+                  }),
+                ],
+              },
+            },
+          }),
+          "入力の順の配列。見つからないキーは error を持つ要素になる",
+        ),
+        ...ERRORS,
+      },
     },
-    responses: {
-      200: json(
-        object({
-          results: {
-            type: "array",
-            items:
-              item === "points"
-                ? {
-                    oneOf: [
-                      ref("Point"),
-                      object({
-                        point: {},
-                        error: object({ code: { type: "string" }, message: { type: "string" } }),
-                      }),
-                    ],
-                  }
-                : { type: "object" },
-          },
-        }),
-        "入力の順の配列。見つからないキーは error を持つ要素になる",
-      ),
-      ...ERRORS,
-    },
-  },
-});
+  };
+};
 
 const pathParam = (name: string, description: string) => ({
   name,
@@ -133,10 +218,15 @@ const item = (value: object) =>
     source: { type: "string", description: "元のテーブル (<dataset>.<schema>.<table>)" },
   });
 
-const depth = object({
-  depth_label: nullable("string"),
-  depth_min_m: nullable("number"),
-  depth_max_m: nullable("number"),
+const depthFields = {
+  depth_label: nullable("string", "浸水深の区分"),
+  depth_min: nullable("number", "浸水深の下限（m）"),
+  depth_max: nullable("number", "浸水深の上限（m）"),
+};
+const depth = object(depthFields);
+const flood = object({
+  ...depthFields,
+  rivers: { type: "array", items: object({ river_name: nullable("string"), ...depthFields }) },
 });
 
 export const openapi = {
@@ -166,7 +256,7 @@ export const openapi = {
       },
     },
     "/v1/areas/batch": batch(
-      "codes",
+      "Area",
       { type: "array", items: { type: "string" } },
       100,
       "地域の指標 (100 件まで)",
@@ -216,7 +306,7 @@ export const openapi = {
       },
     },
     "/v1/companies/batch": batch(
-      "codes",
+      "Company",
       { type: "array", items: { type: "string" } },
       100,
       "法人の指標 (100 件まで)",
@@ -234,7 +324,7 @@ export const openapi = {
       },
     },
     "/v1/points/batch": batch(
-      "points",
+      "Point",
       {
         type: "array",
         items: inputObject({ latitude: { type: "number" }, longitude: { type: "number" } }),
@@ -347,7 +437,9 @@ export const openapi = {
             accounting_standard: nullable("string"),
             is_consolidated: nullable("boolean", "連結の値か (US は null)"),
             currency: nullable("string", "金額の通貨 (JPY・USD など)"),
-            values: object(Object.fromEntries(ITEMS.map((k) => [k, nullable("number")]))),
+            values: object(
+              Object.fromEntries(ITEMS.map((k) => [k, nullable("number", financialUnit(k))])),
+            ),
             document: object({
               id: {
                 type: "string",
@@ -368,14 +460,14 @@ export const openapi = {
               object({
                 use_district: { type: "string" },
                 use_district_code: { type: "integer" },
-                floor_area_ratio: nullable("number"),
-                building_coverage_ratio: nullable("number"),
+                floor_area_ratio: nullable("number", "容積率（%）"),
+                building_coverage_ratio: nullable("number", "建ぺい率（%）"),
               }),
             ],
           }),
           inundation: object(
             {
-              flood: item({ oneOf: [{ type: "null" }, depth] }),
+              flood: item({ oneOf: [{ type: "null" }, flood] }),
               pluvial_flood: item({ oneOf: [{ type: "null" }, depth] }),
               storm_surge: item({ oneOf: [{ type: "null" }, depth] }),
               tsunami: item({ oneOf: [{ type: "null" }, depth] }),
@@ -388,10 +480,10 @@ export const openapi = {
             oneOf: [
               { type: "null" },
               object({
-                elevation_m: {
+                elevation: {
                   type: "number",
                   description:
-                    "点を含む約 10m の画素の標高 (m)。国土地理院の標高タイル (DEM10B) の値を補間せずに返す",
+                    "標高（m）。国土地理院の標高タイル (DEM10B) から、点を含む約 10 m の画素の値を補間せずに返す",
                 },
               }),
             ],

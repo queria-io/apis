@@ -23,14 +23,14 @@ beforeAll(async () => {
 });
 
 type Item = { value: unknown; covered: boolean | null; as_of: string | null; source: string };
-type Depth = { depth_label: string; depth_min_m: number | null; depth_max_m: number | null };
+type Depth = { depth_label: string; depth_min: number | null; depth_max: number | null };
 type Point = {
   point: { latitude: number; longitude: number };
   use_district: Item & { value: { use_district: string; floor_area_ratio: number } | null };
   inundation: Record<"flood" | "pluvial_flood" | "storm_surge" | "tsunami", Item>;
   landslide: Item & { value: { zone_type: string }[] | null };
   liquefaction: Item & { value: { liquefaction_note: string } | null };
-  elevation: Item & { value: { elevation_m: number } | null };
+  elevation: Item & { value: { elevation: number } | null };
   source: { dataset: string; version: string; attribution: string };
 };
 
@@ -68,7 +68,7 @@ describe("地点", () => {
       "use_district",
     ]);
     expect(Object.keys(body.inundation)).toEqual(["flood"]);
-    expect(body.inundation.flood.value).toMatchObject({ depth_min_m: 3 });
+    expect(body.inundation.flood.value).toMatchObject({ depth_min: 3 });
   });
 
   it.each([[], ["storm_surge"]].map((groups) => ({ groups })))(
@@ -141,7 +141,12 @@ describe("地点", () => {
       expect(result).not.toHaveProperty("liquefaction");
     }
     expect(results[0].inundation.storm_surge.value).toBeNull();
-    expect(results[1].inundation.storm_surge.value).toMatchObject({ depth_min_m: 5 });
+    expect(results[1].inundation.storm_surge.value).toEqual({
+      depth_label: "5m以上10m未満",
+      depth_min: 5,
+      depth_max: 10,
+    });
+    expect(results[0].elevation.value).toEqual({ elevation: 24.92 });
   });
 
   it("未知の組や不正な include をリクエスト全体のエラーにする", async () => {
@@ -162,12 +167,12 @@ describe("地点", () => {
   it("標高: 点を含む画素の値を補間せずに返す", async () => {
     // 国土地理院の標高タイル (dem_png/14) を直接読んだ値と同じ
     expect((await get(140.1114, 36.0825)).elevation).toEqual({
-      value: { elevation_m: 24.92 },
+      value: { elevation: 24.92 },
       covered: true,
       as_of: null,
       source: "elevation.main.tiles",
     });
-    expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation_m: -1.61 });
+    expect((await get(139.831455, 35.679165)).elevation.value).toEqual({ elevation: -1.61 });
     // 海だけのタイルは国土地理院が配っていない
     expect((await get(139.85, 35.6)).elevation).toMatchObject({ value: null, covered: false });
   });
@@ -195,18 +200,20 @@ describe("地点", () => {
   it("江東区: 重なる浸水の区域から最も深いものを返し、洪水は河川ごとにも返す", async () => {
     const body = await get(139.831455, 35.679165, "storm_surge");
     expect(body.inundation.storm_surge).toMatchObject({
-      value: { depth_label: "5m以上10m未満", depth_min_m: 5, depth_max_m: 10 },
+      value: { depth_label: "5m以上10m未満", depth_min: 5, depth_max: 10 },
       covered: true,
       source: "nlftp.hazard.storm_surge_inundation_areas",
     });
+    expect(body.inundation.flood.value).toEqual({
+      depth_min: 3,
+      depth_max: 5,
+      depth_label: "3m以上5m未満",
+      rivers: [
+        { river_name: "荒川", depth_label: "3m以上5m未満", depth_min: 3, depth_max: 5 },
+        { river_name: "旧中川", depth_label: "0.5m以上3m未満", depth_min: 0.5, depth_max: 3 },
+      ],
+    });
     expect(body.inundation.flood).toMatchObject({
-      value: {
-        depth_label: "3m以上5m未満",
-        rivers: [
-          { river_name: "荒川", depth_label: "3m以上5m未満" },
-          { river_name: "旧中川", depth_label: "0.5m以上3m未満" },
-        ],
-      },
       covered: true,
       as_of: "2025",
     });
@@ -276,7 +283,7 @@ describe("地点", () => {
     }
     if (include) {
       expect(results[0].landslide.value).toBeNull();
-      expect(results[1].inundation.storm_surge.value).toMatchObject({ depth_min_m: 5 });
+      expect(results[1].inundation.storm_surge.value).toMatchObject({ depth_min: 5 });
     }
     const response = await batch(51, include);
     expect(response.status).toBe(400);

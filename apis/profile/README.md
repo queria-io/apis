@@ -33,6 +33,22 @@ API キーは `Authorization: Bearer` で渡します。`key` のクエリで渡
 
 住所や企業名から ID を引くには、ジオコーダー (geocoder.queria.io) と法人名寄せ API (company-resolver.queria.io) を使います。応答の形とデータの読み方は [DESIGN.md](DESIGN.md) にあります。
 
+### 応答の単位
+
+単件とバッチで同じキーと単位を使います。地域・法人の指標は `indicators` の各項目の `value` に入ります。
+
+| 項目 | 応答のキー | 単位 |
+| --- | --- | --- |
+| 市区町村・小地域の面積 | `area` | m² |
+| 最寄り駅までの距離 | `nearest_station_distance` | m |
+| 住宅地・商業地の地価の中央値 | `residential_price_median`・`commercial_price_median` | 円/m² |
+| 法人の資本金・売上高・平均年間給与 | `capital_stock`・`latest_net_sales`・`average_annual_salary` | 円 |
+| 補助金・調達の合計額 | `subsidy_total_amount`・`procurement_total_amount` | 円 |
+| 地点の標高 | `elevation.value.elevation` | m |
+| 浸水深の下限・上限 | `inundation` の各種類の `value.depth_min`・`value.depth_max`（洪水の `rivers` の各要素でも同じ） | m |
+
+例えば、面積が 0.595 km² の小地域では `indicators.area.value` は `595000` です。人口密度は人/km² です。法人の財務（`/financials`）の金額は決算期ごとの `currency` で示し、日本は円、米国は開示書類の通貨です。
+
 ### 地点の追加項目と件数
 
 `GET /v1/points` はクエリ、`POST /v1/points/batch` は JSON のトップレベルに `include` を指定します。複数の名前はカンマで区切ります。

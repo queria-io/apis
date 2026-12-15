@@ -67,7 +67,7 @@ export const elevationAt = async (
   lng: number,
   lat: number,
   log: ReadLog,
-): Promise<{ value: { elevation_m: number } | null; covered: boolean }> => {
+): Promise<{ value: { elevation: number } | null; covered: boolean }> => {
   const { x, y } = pixelOf(lng, lat);
   const [tx, ty] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
   const id = zxyToTileId(ZOOM, tx, ty);
@@ -81,7 +81,7 @@ export const elevationAt = async (
     (y % TILE_SIZE) * TILE_SIZE + (x % TILE_SIZE)
   ];
   return {
-    value: Number.isNaN(h) ? null : { elevation_m: Math.round(h * 100) / 100 },
+    value: Number.isNaN(h) ? null : { elevation: Math.round(h * 100) / 100 },
     covered: true,
   };
 };

@@ -15,7 +15,7 @@ const point: PointProfile = {
   },
   landslide: value(null),
   liquefaction: value({ liquefaction_note: "やや液状化しやすい" }),
-  elevation: value({ elevation_m: 9.26 }),
+  elevation: value({ elevation: 9.26 }),
   source: { attribution: "出典：国土数値情報" },
 };
 
@@ -26,7 +26,7 @@ const area: AreaProfile = {
     census_households: value(600),
     commercial_price_median: { ...value(12580000), percentile: { national: 30, prefecture: 1, city: 1 } },
     nearest_station_name: value("霞ヶ関"),
-    nearest_station_distance_m: value(89),
+    nearest_station_distance: value(89),
   },
   source: { attribution: "出典：国勢調査" },
 };
@@ -63,6 +63,7 @@ describe("profileCard", () => {
     expect(text).toContain("1,200 人（全国で上位 12%）");
     expect(text).toContain("（全国で下位 30%）");
     expect(text).toContain("霞ヶ関 89 m");
+    expect(text).toContain("12,580,000 円/㎡");
     expect(text).toContain("昼間人口（千代田区）903,780 人（夜間の 1,355%）");
     expect(text).toContain("商業地域（容積率 500%・建ぺい率 80%）");
     expect(text).toContain("0.5m未満");

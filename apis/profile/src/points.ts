@@ -173,8 +173,8 @@ const deeper = (a: Row, b: Row) =>
 
 const depthOf = (r: Row) => ({
   depth_label: text(r.depth_label),
-  depth_min_m: num(r.depth_min_m),
-  depth_max_m: num(r.depth_max_m),
+  depth_min: num(r.depth_min_m),
+  depth_max: num(r.depth_max_m),
 });
 
 export type Depth = ReturnType<typeof depthOf>;

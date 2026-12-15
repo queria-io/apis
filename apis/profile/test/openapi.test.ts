@@ -63,6 +63,62 @@ describe("仕様書", () => {
     });
   });
 
+  it("単件とバッチで同じ指標名と単位を公開する", async () => {
+    const spec = await (
+      await get("/openapi.json")
+    ).json<{
+      components: { schemas: Record<string, unknown> };
+      paths: Record<string, unknown>;
+    }>();
+    const schemas = spec.components.schemas;
+    expect(JSON.stringify(schemas)).not.toMatch(/_(m|m2|km2|yen)"/);
+    const area = { description: expect.stringContaining("m²") };
+    const price = { description: expect.stringContaining("円/m²") };
+    expect(schemas.Area).toMatchObject({
+      properties: {
+        indicators: {
+          oneOf: [
+            { properties: { area } },
+            {
+              properties: {
+                area,
+                nearest_station_distance: { description: expect.stringContaining("（m）") },
+                residential_price_median: price,
+                commercial_price_median: price,
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(schemas.Company).toHaveProperty(
+      "properties.indicators.properties.capital_stock.description",
+      expect.stringContaining("円"),
+    );
+    const point = "properties.inundation.properties.flood.properties.value.oneOf.1.properties";
+    for (const path of [point, `${point}.rivers.items.properties`]) {
+      for (const key of ["depth_min", "depth_max"]) {
+        expect(schemas.Point).toHaveProperty(
+          `${path}.${key}.description`,
+          expect.stringContaining("（m）"),
+        );
+      }
+    }
+    expect(schemas.Point).toHaveProperty(
+      "properties.elevation.properties.value.oneOf.1.properties.elevation.description",
+      expect.stringContaining("（m）"),
+    );
+    for (const [route, schema] of Object.entries({
+      areas: "Area",
+      companies: "Company",
+      points: "Point",
+    })) {
+      expect(JSON.stringify(spec.paths[`/v1/${route}/batch`])).toContain(
+        `#/components/schemas/${schema}`,
+      );
+    }
+  });
+
   it("/docs は仕様書を読むページ、/ は /docs へ転送する", async () => {
     const docs = await get("/docs");
     expect(docs.headers.get("content-type")).toContain("text/html");

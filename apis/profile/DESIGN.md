@@ -15,7 +15,7 @@
 | `GET /v1/points?latitude=&longitude=` | 緯度・経度 | `queria/point_profile` の、点を含む区域・メッシュの行 |
 | `POST /v1/points/batch` | 緯度・経度を 50 件まで、共通の `include` は任意 | 同じ形の配列 |
 
-- 返すのはデータセットの 1 行だけ。API で値を計算しない。指標を増やすときはデータセットに列を足す
+- 返すのはデータセットの 1 行だけ。API は単位の換算だけを行う。指標を増やすときはデータセットに列を足す
 - 任意のテーブルを引く汎用の API は作らない。キーの順に並べ、行グループを小さく書いたテーブルしか Range で速く引けないため。自由な集計は MCP の query と CLI で行う
 - 住所や企業名からの引き当ては、ジオコーダーと法人名寄せの役目。プロファイル API は ID (地域コード・法人番号) と座標を受けるだけにし、名前や住所の検索は持たない
 - 座標から地域コードを出すのはジオコーダーの逆引き (`/v1/reverse`)、座標の周りの駅や施設を探すのは場所の検索 (places-search の `/v1/nearby`) の役目。`/v1/points` は点を含む区域・メッシュの行を返すだけにし、地域コード・周りの地点・半径での集計は返さない
@@ -46,6 +46,10 @@
 }
 ```
 
+- 単件とバッチで同じ指標 ID を使い、単位は OpenAPI の説明に書く。`src/indicators.ts` の `name` は応答のキー、`column` は元の列名、`scale` は値に掛ける倍率。パーセンタイルは元の列名で取得し、換算しない
+  - 市区町村と小地域の `area_km2` は 1,000,000 倍して `indicators.area.value`（m²）にする。欠損は null のまま返す。人口密度は人/km²
+  - `nearest_station_distance` は m、`residential_price_median` と `commercial_price_median` は円/m²。法人の金額指標は円
+  - 標高は `elevation.value.elevation`、浸水深の下限と上限は河川別も含めて `depth_min` と `depth_max`。いずれも m
 - 値ごとに `as_of` (時点) と `source` (元のテーブル) を付ける。統計ごとに時点が違い、並べただけでは比べ間違えるため
   - `as_of` は、データセットに時点の列 (`fiscal_year` など) があればその値、無ければ列の説明に書いた時点 (Worker の対応表)
   - `source` は Queria のテーブル名 (`<dataset>.<schema>.<table>`)。利用者は同じテーブルを SQL で引いて確かめられる
@@ -73,16 +77,16 @@
   "inundation": {
     "flood": {
       "value": {
-        "depth_label": "3m以上5m未満", "depth_min_m": 3, "depth_max_m": 5,
+        "depth_label": "3m以上5m未満", "depth_min": 3, "depth_max": 5,
         "rivers": [
-          { "river_name": "荒川", "depth_label": "3m以上5m未満", "depth_min_m": 3, "depth_max_m": 5 },
-          { "river_name": "旧中川", "depth_label": "0.5m以上3m未満", "depth_min_m": 0.5, "depth_max_m": 3 }
+          { "river_name": "荒川", "depth_label": "3m以上5m未満", "depth_min": 3, "depth_max": 5 },
+          { "river_name": "旧中川", "depth_label": "0.5m以上3m未満", "depth_min": 0.5, "depth_max": 3 }
         ]
       },
       "covered": true, "as_of": "2025", "source": "nlftp.hazard.flood_inundation_areas"
     },
     "pluvial_flood": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.pluvial_flood_inundation_areas" },
-    "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min_m": 5, "depth_max_m": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation_areas" },
+    "storm_surge": { "value": { "depth_label": "5m以上10m未満", "depth_min": 5, "depth_max": 10 }, "covered": true, "as_of": "2023", "source": "nlftp.hazard.storm_surge_inundation_areas" },
     "tsunami": { "value": null, "covered": false, "as_of": null, "source": "nlftp.hazard.tsunami_inundation_areas" }
   },
   "landslide": { "value": null, "covered": true, "as_of": "2025", "source": "nlftp.hazard.landslide_hazard_areas" },
@@ -90,7 +94,7 @@
     "value": { "mesh_code": "5339461644", "landform": "埋立地", "liquefaction_level": 5, "liquefaction_note": "液状化しやすい" },
     "covered": true, "as_of": null, "source": "reinfolib.disaster.liquefaction_tendency_by_mesh_250m"
   },
-  "elevation": { "value": { "elevation_m": -1.61 }, "covered": true, "as_of": null, "source": "elevation.main.tiles" },
+  "elevation": { "value": { "elevation": -1.61 }, "covered": true, "as_of": null, "source": "elevation.main.tiles" },
   "source": { "dataset": "queria/point_profile", "version": "…", "attribution": "出典：「国土数値情報（…）」（国土交通省）、…を Queria が加工して作成 / 出典：国土地理院（標高タイル）" }
 }
 ```
