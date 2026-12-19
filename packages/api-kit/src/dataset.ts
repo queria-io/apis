@@ -166,16 +166,19 @@ export const versionName = (name: string, v: Version): string =>
  * Worker keeps reading the old shape until the version that reads the new one is deployed.
  * `open` derives what the API keeps per version (open tables, file lists); it runs once per version
  */
+/** What followMain returns: answers with the version it knows and what `open` made from it */
+export type Followed<T> = (
+  waitUntil?: (p: Promise<unknown>) => void,
+) => Promise<{ version: Version; value: T }>;
+
 export const followMain = <T>(
   store: Store,
   open: (v: Version) => T,
   rev: string = "refs/heads/main",
-) => {
+): Followed<T> => {
   const ref = rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
   let last: { id: string; value: T } | undefined;
-  return async (
-    waitUntil?: (p: Promise<unknown>) => void,
-  ): Promise<{ version: Version; value: T }> => {
+  return async (waitUntil) => {
     const version = await ref.current();
     waitUntil?.(ref.refresh().catch(console.error));
     const kept =

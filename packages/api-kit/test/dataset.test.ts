@@ -1,7 +1,14 @@
 import type { Store } from "@queria-io/fdl";
 import { describe, expect, it } from "vitest";
 
-import { assetSource, cachedStore, dataOriginOf, datasetStore, Unavailable } from "../src";
+import {
+  assetSource,
+  cachedStore,
+  dataOriginOf,
+  datasetStore,
+  followMain,
+  Unavailable,
+} from "../src";
 
 const memoryCache = () => {
   const kept = new Map<string, Response>();
@@ -156,5 +163,67 @@ describe("assetSource", () => {
     expect([...new Uint8Array(data)]).toEqual([0, 1, 2, 3]);
     expect(reads).toHaveLength(1);
     expect([...cache.kept.keys()]).toEqual([`https://maps.invalid/assets/${"cd".repeat(32)}/0-4`]);
+  });
+});
+
+describe("followMain", () => {
+  const V1 = "01a22e95-0000-7000-8000-000000000001";
+  const V2 = "01a22e95-0000-7000-8000-000000000002";
+  /** refs/heads/main が state.main を指し、V1 と V2 のバージョンがある置き場 */
+  const repo = (state: { main: string; broken?: boolean }) => {
+    const version = (id: string, day: string) => ({
+      [`versions/${id}/version.json`]: JSON.stringify({ fdl: "0.1", id, created_at: day }),
+      [`versions/${id}/tables.json`]: JSON.stringify({ tables: {} }),
+    });
+    const objects: Record<string, string> = {
+      "fdl.json": JSON.stringify({ fdl: "0.1", id: "test" }),
+      ...version(V1, "2026-11-30T00:00:00Z"),
+      ...version(V2, "2026-12-01T00:00:00Z"),
+    };
+    const store: Store = {
+      text: async (key) => {
+        if (state.broken) throw new Error("down");
+        return key === "refs/heads/main" ? state.main : (objects[key] ?? null);
+      },
+      size: async () => null,
+      range: async () => new ArrayBuffer(0),
+    };
+    return store;
+  };
+  const background = () => {
+    const pending: Promise<unknown>[] = [];
+    return {
+      waitUntil: (p: Promise<unknown>) => void pending.push(p),
+      settle: () => Promise.all(pending.splice(0)),
+    };
+  };
+
+  it("覚えたバージョンで答え、main が進めば読み直しの後から新しいバージョンを開く", async () => {
+    const state = { main: V1 };
+    const opened: string[] = [];
+    const follow = followMain(repo(state), (v) => opened.push(v.record.id));
+    const bg = background();
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V1);
+    await bg.settle();
+    state.main = V2;
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V1);
+    await bg.settle();
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V2);
+    expect(opened).toEqual([V1, V2]);
+  });
+
+  it("バージョン ID を渡すと、main が進んでもそのバージョンを読む", async () => {
+    const state = { main: V2 };
+    const follow = followMain(repo(state), (v) => v.record.id, V1);
+    expect((await follow()).value).toBe(V1);
+    expect((await follow()).value).toBe(V1);
+  });
+
+  it("固定したバージョンを読めなかったら、次の呼び出しで読み直す", async () => {
+    const state = { main: V2, broken: true };
+    const follow = followMain(repo(state), (v) => v.record.id, V1);
+    await expect(follow()).rejects.toThrow();
+    state.broken = false;
+    expect((await follow()).value).toBe(V1);
   });
 });
