@@ -156,6 +156,11 @@ export const assetSource = (
 export const versionName = (name: string, v: Version): string =>
   `${name}-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
 
+/** What followMain returns: answers with the version it knows and what `open` made from it */
+export type Followed<T> = (
+  waitUntil?: (p: Promise<unknown>) => void,
+) => Promise<{ version: Version; value: T }>;
+
 /**
  * Follows a ref of the dataset, refs/heads/main unless `rev` says otherwise. Answers with the version it
  * knows and re-reads the ref in waitUntil, so a Sync that moves the ref is picked up without a deploy.
@@ -166,11 +171,6 @@ export const versionName = (name: string, v: Version): string =>
  * Worker keeps reading the old shape until the version that reads the new one is deployed.
  * `open` derives what the API keeps per version (open tables, file lists); it runs once per version
  */
-/** What followMain returns: answers with the version it knows and what `open` made from it */
-export type Followed<T> = (
-  waitUntil?: (p: Promise<unknown>) => void,
-) => Promise<{ version: Version; value: T }>;
-
 export const followMain = <T>(
   store: Store,
   open: (v: Version) => T,
