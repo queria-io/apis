@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { makeApp } from "../src/index";
 import { fixture } from "./fixture";
@@ -90,6 +90,14 @@ describe("GET /v1/autocomplete", () => {
     };
     expect(near.places.map((p) => p.place_id)).not.toContain(FORMER);
     expect((await get(`/v1/places/${FORMER}`)).status).toBe(200);
+  });
+
+  it("未定義のクエリパラメータは 400", async () => {
+    const res = await get("/v1/autocomplete?q=しんじゅく&limt=5");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: limt" },
+    });
   });
 
   it("誤りは共通の形で返す", async () => {
@@ -227,6 +235,14 @@ describe("/v1/places", () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_found");
   });
 
+  it("batch の未定義の JSON キーは 400", async () => {
+    const res = await post("/v1/places/batch", { place_ids: [TOKYO], langauge: "ja" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: langauge" },
+    });
+  });
+
   it("batch は渡した順・同じ数で返す", async () => {
     const res = await post("/v1/places/batch", {
       place_ids: [TOKYO, "nope-1", TOKYO],
@@ -244,7 +260,9 @@ describe("/v1/places", () => {
 
 it("仕様書を出す", async () => {
   const res = await get("/openapi.json");
-  const spec = (await res.json()) as { paths: Record<string, unknown> };
+  const spec = (await res.json()) as {
+    paths: Record<string, { get?: { parameters: { name: string }[] } }>;
+  };
   expect(Object.keys(spec.paths).sort()).toEqual([
     "/v1/autocomplete",
     "/v1/nearby",
@@ -253,6 +271,15 @@ it("仕様書を出す", async () => {
     "/v1/search",
     "/v1/types",
   ]);
+  expect(spec.paths["/v1/autocomplete"].get?.parameters).toContainEqual(
+    expect.objectContaining({
+      name: "session",
+      in: "query",
+      required: false,
+      schema: expect.objectContaining({ pattern: "^[A-Za-z0-9_-]{8,64}$" }),
+    }),
+  );
+  expect(spec.paths["/v1/search"].get?.parameters.map((p) => p.name)).not.toContain("session");
 });
 
 describe("GET /v1/nearby", () => {
@@ -423,6 +450,46 @@ describe("GET /v1/search", () => {
 });
 
 describe("API キー", () => {
+  const check = () => vi.fn(async () => ({ ok: true, tier: "free" }) as const);
+
+  it("入力補助の session を照合に渡し、既存のキャッシュヘッダーを返す", async () => {
+    const KEYS = { check: check() };
+    const res = await app.request("/v1/autocomplete?q=新宿&session=abc-1234", {}, { ...env, KEYS });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(res.headers.get("Vary")).toBe("Accept-Language");
+    expect(KEYS.check).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ api: "places", session: "abc-1234" }),
+    );
+  });
+
+  it.each(["", "a".repeat(7), "a".repeat(65), "abc%211234", "abc-1234&session=abc-5678"])(
+    "不正な session (%s) は照合の前に拒否する",
+    async (session) => {
+      const KEYS = { check: check() };
+      const res = await app.request(
+        `/v1/autocomplete?q=新宿&session=${session}`,
+        {},
+        { ...env, KEYS },
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: { code: "invalid_request" } });
+      expect(KEYS.check).not.toHaveBeenCalled();
+    },
+  );
+
+  it("検索では session を照合に渡さず、未定義のパラメータとして拒否する", async () => {
+    const KEYS = { check: check() };
+    const res = await app.request("/v1/search?q=新宿&session=abc-1234", {}, { ...env, KEYS });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: session" },
+    });
+    expect(KEYS.check).toHaveBeenCalledExactlyOnceWith(
+      expect.not.objectContaining({ session: expect.anything() }),
+    );
+  });
+
   it("照合が断ったら、索引を読まずにそのコードと状態で返す", async () => {
     let loaded = false;
     const guarded = makeApp(async () => {
@@ -447,6 +514,7 @@ describe("API キー", () => {
     expect(seen).toMatchObject([
       { api: "places", key: "qa_x", place: "query", origin: null, referer: null, ip: null },
     ]);
+    expect(seen[0]).not.toHaveProperty("session");
   });
 
   it("仕様書にキーの渡し方を載せる", async () => {

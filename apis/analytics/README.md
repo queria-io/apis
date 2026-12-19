@@ -13,6 +13,8 @@ Queria の分析の API（`analytics.queria.io`）。利用者が決めた範囲
 
 API キーは [queria.io](https://queria.io/settings/developer-keys) で発行し、`Authorization: Bearer` で渡します（`key` のクエリで渡せるのは、Origin を登録したブラウザ用のキーだけです）。地点は `latitude`・`longitude`、円の半径は `radius`（m）で渡します。仕様は `/openapi.json`、画面は `/docs` で見られます。
 
+未定義のクエリパラメータや JSON のキー（入れ子も含む）を渡すと、400（`invalid_request`）を返します。
+
 ### 範囲の中の値（/v1/stats）
 
 人口と世帯は Queria の `area_profile` データセットの `profile.indicators_by_mesh_250m`（250m メッシュごとに 1 行）を、範囲が重なる面積の割合で按分して合計します。メッシュの中では人が一様に住んでいると仮定しています。`stats` はカンマ区切りで複数指定でき、付けても 1 回として扱います。
@@ -30,6 +32,8 @@ curl -H "Authorization: Bearer $QUERIA_API_KEY" "https://analytics.queria.io/v1/
 curl -X POST "https://analytics.queria.io/v1/stats" -H "Authorization: Bearer $QUERIA_API_KEY" -H "Content-Type: application/json" \
   -d '{"area":{"type":"Polygon","coordinates":[[[139.38,35.66],[139.40,35.66],[139.40,35.68],[139.38,35.68],[139.38,35.66]]]},"stats":["census","meshes"]}'
 ```
+
+`POST /v1/stats` と `POST /v1/saturation` の `area` には、Polygon・MultiPolygon のほか、それらを包む Feature や FeatureCollection を渡せます。`GET /v1/threshold` や routes の `GET /v1/isochrone` が返す多角形の Feature は、`source` や `routing_source` を含めてそのまま使えます。Feature の `id`（文字列または数値）と各階層の `bbox`（数値 4 個または 6 個）は任意です。集計範囲は座標から決めます。FeatureCollection はすべての多角形を合わせて 1 つの範囲として扱います。
 
 円は球面上で中心から 64 方位に半径だけ進んだ点を結んだ多角形で、queria.io の SQL の関数 `trade_area_*` の円と同じ頂点です。半径は 10km まで、多角形は外接矩形が 250m メッシュ 20,000 個（約 1,250km²）・頂点 20,000 個までです。多角形の各環の向きは問いません（最初の環を外周、残りを穴とします）。人口の按分と施設の集計方法が食い違わないように、辺が交わる多角形、多角形どうしの重なり、外周の外の穴は 400 で断ります。
 

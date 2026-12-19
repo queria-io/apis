@@ -40,6 +40,8 @@ curl -s -G https://geocoder.queria.io/v1/forward --data-urlencode "address=東�
 
 `GET /v1/autocomplete?address=…` は、途中まで書いた住所の続きの候補（都道府県・市区町村・町字・番地）を返す。フォームの住所の入力欄で使う。
 
+任意の `session` を渡せます。同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。値には半角英数字・`_`・`-` の 8〜64 文字を使えます。
+
 ```bash
 curl -s -G https://geocoder.queria.io/v1/autocomplete --data-urlencode "address=東京都千代田区紀尾"
 ```
@@ -131,7 +133,7 @@ API のバージョンは、仕様書の `info.version` と GeoJSON の `result_
 
 | ステータス | `code` | 意味 |
 |---|---|---|
-| 400 | `invalid_request` | パラメーターが無いか、形が不正 |
+| 400 | `invalid_request` | 必須パラメーターの不足、形式の誤り、未定義のクエリパラメーターや JSON キー |
 | 404 | `not_found` | コードがデータに無い、またはパスが無い |
 | 405 | `method_not_allowed` | 使えない HTTP メソッド（`Allow` ヘッダーに使えるものを書く） |
 | 401 | `invalid_key` | キーが無いか、正しくない |
@@ -185,7 +187,7 @@ pnpm self-host
 - 境界タイルは設定の `BOUNDARY_TILES_FILE` が指すファイルに固定される。新しい境界を使うときは、`worker/cloudflare.config.ts` の値を書き換え、そのファイルを同じ手順でバケットに置いてデプロイし直す
 - API キーの照合と回数の上限は付けていない。外に公開するときは、Cloudflare の WAF のレート制限などで上限をかける
 - 入力の住所と座標は Queria に送られない。API の呼び出しで Queria に届く通信はない
-- リクエストのログは記録しない（記録先の secret `REQUEST_LOG_URL`・`REQUEST_LOG_TOKEN` を設定したときだけ記録する）
+- リクエストのログ（入力した住所）は記録しない
 
 ## このリポジトリ
 

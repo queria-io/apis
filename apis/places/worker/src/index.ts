@@ -11,6 +11,7 @@ import {
   errorResponse,
   ErrorSchema,
   reject,
+  SessionSchema,
   SourceSchema as Source,
   Unavailable,
   waitUntilOf,
@@ -92,7 +93,9 @@ export const makeApp = (load: Load) => {
     }
   };
   // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
-  const app = apiApp<{ Bindings: Env }>("places");
+  const app = apiApp<{ Bindings: Env }>("places", undefined, {
+    sessionPaths: ["/v1/autocomplete"],
+  });
 
   const Kind = z
     .enum(["prefecture", "city", "former_city", "town", "station", "poi"])
@@ -204,7 +207,7 @@ export const makeApp = (load: Load) => {
         {
           content: { "application/json": { schema: ErrorSchema } },
           description: {
-            400: "パラメータが不正",
+            400: "パラメータが不正 (unknown parameters を含む)",
             401: "API キーが正しくない (invalid_key)",
             403: "キーが止められている (key_suspended) か、キーに登録していない Origin から呼んだ (origin_not_allowed)",
             404: "その ID の場所が無い",
@@ -355,6 +358,14 @@ export const makeApp = (load: Load) => {
         include_unlisted: includeUnlistedParam,
         limit: limitParam(10),
         language: languageParam,
+        session: SessionSchema.openapi({
+          param: {
+            name: "session",
+            in: "query",
+            description:
+              "同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。",
+          },
+        }),
       }),
     },
     responses: {
@@ -620,10 +631,7 @@ export const makeApp = (load: Load) => {
     const language = languageOf(c.req.valid("query").language, c.req.header("Accept-Language"));
     const { latitude: lat, longitude: lng, bbox, type, industry } = q;
     if (bbox !== undefined && (lat !== undefined || lng !== undefined || q.radius !== undefined)) {
-      return reject(
-        "invalid_request",
-        "Pass latitude, longitude and radius, or bbox, not both",
-      );
+      return reject("invalid_request", "Pass latitude, longitude and radius, or bbox, not both");
     }
     const radius = q.radius ?? 500;
     const area =
@@ -715,7 +723,7 @@ export const makeApp = (load: Load) => {
         },
         description: "場所の種類の一覧。type パラメーターと応答の type はこのどれか",
       },
-      ...errors([429]),
+      ...errors([400, 429]),
     },
   });
 
@@ -749,7 +757,7 @@ export const makeApp = (load: Load) => {
         },
         description: "場所の詳細",
       },
-      ...errors([404, 429, 500]),
+      ...errors([400, 404, 429, 500]),
     },
   });
 

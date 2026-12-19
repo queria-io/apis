@@ -4,7 +4,6 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 // DuckDB もデータベースも使わない。地図用に R2 へ置いた境界の PMTiles から、点の入るタイルを
 // Range で 1 枚だけ読み、点を含む多角形を JS で探す。待機中の費用はかからず、1 回の問い合わせは
 // R2 の読み 1〜2 回と数ミリ秒の計算で済む
-import { logEntry, type RequestLogEntry, type RequestLogEnv, sendLog } from "./request_log";
 import {
   EtagMismatch,
   PMTiles,
@@ -14,7 +13,14 @@ import {
 } from "pmtiles";
 
 import { createRoute, z } from "@hono/zod-openapi";
-import { type ApiBindings, apiApp, ErrorSchema, type Issue, reject } from "@queria-io/api-kit";
+import {
+  type ApiBindings,
+  apiApp,
+  ErrorSchema,
+  type Issue,
+  reject,
+  SessionSchema,
+} from "@queria-io/api-kit";
 import type { Context } from "hono";
 
 import {
@@ -81,7 +87,7 @@ import { emptyIDs, emptyMachiaza, emptySA, type MatchedResult } from "./address"
 import { tryCatchAsync } from "./result";
 import { httpBucket } from "./data/http";
 
-export interface Env extends ForwardEnv, RequestLogEnv, ApiBindings {
+export interface Env extends ForwardEnv, ApiBindings {
   BUCKET: R2Bucket;
   /** R2 の boundaries/ に置いた境界タイルのファイル名 */
   BOUNDARY_TILES_FILE: string;
@@ -319,7 +325,7 @@ const reverseRoute = createRoute({
     200: { content: { "application/json": { schema: ReverseResult } }, description: "判定の結果" },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "座標が範囲外か数値でない",
+      description: "座標が範囲外か数値でない、または未定義のパラメータ (unknown parameters) がある",
     },
     ...KEY_RESPONSES,
     500: {
@@ -403,7 +409,9 @@ const invalidMessage = (issues: readonly Issue[], path: string): string => {
 };
 
 // エラーの形・CORS・API キーの照合 (/v1/*) は共通 (@queria-io/api-kit)
-export const app = apiApp<{ Bindings: Env }>("geocoder", invalidMessage);
+export const app = apiApp<{ Bindings: Env }>("geocoder", invalidMessage, {
+  sessionPaths: ["/v1/autocomplete"],
+});
 
 const nullableStrings = (keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, z.string().nullable()]));
@@ -831,7 +839,8 @@ const forwardRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "住所が空か 100 文字を超える、またはパラメータが不正",
+      description:
+        "住所が空か 100 文字を超える、またはパラメータが不正 (unknown parameters を含む)",
     },
     ...KEY_RESPONSES,
     500: {
@@ -881,14 +890,6 @@ const answer = async (
     })),
   );
   return results.map((r, i) => [r, extras[i]] as const);
-};
-
-/** 照合の記録を応答の後に送る。記録先が無ければ何もしない。送れなくても応答には響かせない */
-const record = (c: Context<{ Bindings: Env }>, entries: RequestLogEntry[]) => {
-  if (!c.env.REQUEST_LOG_URL) return;
-  c.executionCtx.waitUntil(
-    sendLog(c.env, entries).catch((e: unknown) => console.error("geocoder: log", e)),
-  );
 };
 
 /** 座標を取った点の出典が source の答え */
@@ -951,13 +952,8 @@ const forwardOne = async (
   throw r.error;
 };
 
-/** 照合した住所たちを応答の形にし、記録も送る。単発は 1 件、一括は住所の数だけ */
-const forwardItems = async (
-  c: Context<{ Bindings: Env }>,
-  endpoint: string,
-  addresses: readonly string[],
-  options: ForwardOptions,
-) => {
+/** 照合した住所たちを応答の形にする。単発は 1 件、一括は住所の数だけ */
+const forwardItems = async (env: Env, addresses: readonly string[], options: ForwardOptions) => {
   const groups = parseInclude(options.include);
   if (groups === null) return { error: `include takes ${INCLUDES.join(", ")}` } as const;
   const area = areaOf(options.prefecture_code, options.city_code);
@@ -965,27 +961,13 @@ const forwardItems = async (
   // 1 件ずつ照合する。読み口は一括で 1 つにし、同じ市区町村の行は一括の中で 1 回だけ読む
   const answered = await tryCatchAsync(async () => {
     let opened: Promise<Batch> | undefined;
-    const batch = () => (opened ??= openBatch(c.env));
+    const batch = () => (opened ??= openBatch(env));
     const out: (Answered | null)[] = [];
-    for (const a of addresses) out.push(await forwardOne(c.env, batch, a, limit, groups, area));
-    return { pairs: out, version: await dataVersion(c.env) };
+    for (const a of addresses) out.push(await forwardOne(env, batch, a, limit, groups, area));
+    return { pairs: out, version: await dataVersion(env) };
   });
   if (!answered.ok) return { failed: answered.error } as const;
   const { pairs, version } = answered.value;
-  record(
-    c,
-    addresses.flatMap((a, i) =>
-      pairs[i] === null
-        ? []
-        : [
-            logEntry(
-              endpoint,
-              a,
-              (pairs[i] ?? []).map(([r]) => r),
-            ),
-          ],
-    ),
-  );
   const flat = pairs.flatMap((p) => p ?? []);
   return {
     groups,
@@ -1013,7 +995,7 @@ const forwardItems = async (
 
 app.openapi(forwardRoute, async (c) => {
   const { address, format, ...options } = c.req.valid("query");
-  const out = await forwardItems(c, "forward", [address], options);
+  const out = await forwardItems(c.env, [address], options);
   if ("error" in out && out.error !== undefined) return reject("invalid_request", out.error);
   if ("failed" in out) {
     console.error("geocoder: forward", out.failed);
@@ -1108,7 +1090,7 @@ const BATCH_RESPONSES = {
   },
   400: {
     content: { "application/json": { schema: ErrorSchema } },
-    description: "パラメータが不正",
+    description: "パラメータが不正 (unknown parameters を含む)",
   },
   ...KEY_RESPONSES,
   500: {
@@ -1189,7 +1171,7 @@ const batch = async (
   addresses: string[],
   options: ForwardOptions,
 ) => {
-  const out = await forwardItems(c, "forward/batch", addresses, options);
+  const out = await forwardItems(c.env, addresses, options);
   if ("error" in out && out.error !== undefined) return reject("invalid_request", out.error);
   if ("failed" in out) {
     console.error("geocoder: batch", out.failed);
@@ -1317,6 +1299,14 @@ const autocompleteRoute = createRoute({
           param: { name: "address", in: "query", description: "途中まで書いた住所" },
           example: "東京都千代田区紀尾",
         }),
+      session: SessionSchema.openapi({
+        param: {
+          name: "session",
+          in: "query",
+          description:
+            "同じ session の autocomplete の呼び出しは、まとめて 1 件と数えます。入力欄に入力を始めるたびに新しい値を作ってください（UUID を推奨）。1 つの session は 50 回の呼び出しか、最初の呼び出しから 180 秒で終わります。その後に同じ値で呼ぶと、新しい 1 件として数えます。",
+        },
+      }),
       limit: z
         .string()
         .regex(/^\d+$/)
@@ -1363,7 +1353,8 @@ const autocompleteRoute = createRoute({
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "住所が空か 100 文字を超える、または limit が不正",
+      description:
+        "住所が空か 100 文字を超える、またはクエリパラメータが不正 (unknown parameters を含む)",
     },
     ...KEY_RESPONSES,
     500: {
@@ -1525,7 +1516,8 @@ const codesRoute = createRoute({
     200: { content: { "application/json": { schema: CodeResult } }, description: "変換の結果" },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
-      description: "体系が無いか、コードの形が体系と合わない",
+      description:
+        "体系が無いか、コードの形が体系と合わない、または未定義のパラメータ (unknown parameters) がある",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -1667,7 +1659,7 @@ const regroupRoute = createRoute({
     400: {
       content: { "application/json": { schema: ErrorSchema } },
       description:
-        "コードの形が合わないか、同じ市区町村を 2 度、または政令指定都市とその区を両方渡した",
+        "コードの形が合わない、同じ市区町村を 2 度渡した、政令指定都市とその区を両方渡した、または未定義のパラメータ (unknown parameters) がある",
     },
     ...KEY_RESPONSES,
     500: {

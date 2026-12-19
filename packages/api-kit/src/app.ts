@@ -5,11 +5,17 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 
 import { ApiError, ERROR_STATUS, type ErrorCode, errorResponse, Unavailable } from "./errors";
-import { checkKey, type KeyService } from "./keys";
+import { checkKey, type KeyCheck, type KeyService } from "./keys";
+import { checkParameters } from "./parameters";
 
 export const ErrorSchema = z
   .object({ error: z.object({ code: z.string(), message: z.string() }) })
   .openapi("Error");
+
+export const SessionSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,64}$/)
+  .optional();
 
 export const SourceSchema = z
   .object({
@@ -61,11 +67,14 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
   api: string,
   /** The message for invalid input, if the API words it itself. Defaults to "<path>: <message>" of the first issue */
   invalidMessage?: (issues: readonly Issue[], path: string) => string,
+  options?: { sessionPaths?: readonly string[] },
 ) => {
   const app = new OpenAPIHono<E>({
     defaultHook: (result, c) => {
       if (result.success) return undefined;
       const { issues } = result.error;
+      const unknown = issues.find((issue) => issue.code === "unrecognized_keys");
+      if (unknown) return fail("invalid_request", `Unknown parameter: ${unknown.keys[0]}`);
       const issue = issues[0];
       return fail(
         "invalid_request",
@@ -74,6 +83,9 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
       );
     },
   });
+  const register = app.openapi;
+  app.openapi = (route, handler, hook) =>
+    register(checkParameters(route, options?.sessionPaths ?? []), handler, hook);
   app.onError((err) => {
     if (err instanceof ApiError) return errorResponse(err);
     // Hono throws 400 when the body is not JSON, before validation
@@ -89,7 +101,21 @@ export const apiApp = <E extends Env & { Bindings: ApiBindings }>(
   );
   app.use("/v1/*", async (c, next) => {
     if (c.req.method === "OPTIONS") return next();
-    const checked = await checkKey(c.env.KEYS, api, c.req.raw);
+    const count: Pick<KeyCheck, "session"> = {};
+    if (c.req.method === "GET" && options?.sessionPaths?.includes(c.req.path)) {
+      const values = c.req.queries("session");
+      if (values) {
+        const session = SessionSchema.safeParse(values.length === 1 ? values[0] : values);
+        if (!session.success) {
+          return fail(
+            "invalid_request",
+            "session must be a single value matching ^[A-Za-z0-9_-]{8,64}$",
+          );
+        }
+        count.session = session.data;
+      }
+    }
+    const checked = await checkKey(c.env.KEYS, api, c.req.raw, count);
     if (checked.ok) {
       tiers.set(c.req.raw, checked.tier);
       return next();

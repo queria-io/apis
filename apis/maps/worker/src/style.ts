@@ -1,4 +1,4 @@
-// Map style. Tile URLs point to the main tileset of the dataset (with sha256),
+// Map style. Tile URLs point to the current version of the dataset's tileset,
 // so rebuilding the tileset points to the new tiles without a deploy
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type {
@@ -9,7 +9,10 @@ import type {
   StyleSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
 
-import type { Tileset } from "./dataset";
+import { tileTemplate, type Tileset } from "./dataset";
+import type { TileExtent } from "./asset-tilesets";
+
+export type StyleTileset = Tileset & { extent?: TileExtent; attribution?: string };
 
 export const THEMES = ["light", "dark", "photo"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -30,10 +33,6 @@ const OSM = link("https://www.openstreetmap.org/copyright", "© OpenStreetMap co
 const BOUNDARIES = `Boundaries: ${link("https://nlftp.mlit.go.jp/ksj/", "National Land Numerical Information (MLIT)")}, ${link("https://www.e-stat.go.jp/gis", "e-Stat (Statistics Bureau of Japan)")}`;
 const PHOTO = link("https://maps.gsi.go.jp/development/ichiran.html", "GSI Tiles (Seamless Photo)");
 
-const tiles = (name: string, tileset: Tileset): string[] => [
-  `${ORIGIN}/v1/tiles/${name}/${tileset.sha256}/{z}/{x}/{y}.mvt`,
-];
-
 const ZONING = link(
   "https://www.mlit.go.jp/toshi/tosiko/toshi_tosiko_tk_000087.html",
   "City Planning GIS Data (MLIT)",
@@ -51,8 +50,9 @@ const OVERTURE = link("https://docs.overturemaps.org/attribution/", "Overture Ma
 /** The zoom the building tileset starts at (main.py's buildings). Below it the basemap's own buildings are drawn */
 const BUILDING_MINZOOM = 14;
 const REGISTRY = `${link("https://www.moj.go.jp/MINJI/minji05_00494.html", "Land registry map data (Ministry of Justice)")}, ${link("https://www.digital.go.jp/policies/base_registry_address", "Address Base Registry (Digital Agency)")}`;
-/** The zoom the parcel tileset is made at (main.py's parcels). Parcels are drawn from there */
-const PARCEL_ZOOM = 16;
+/** The zoom the parcel tileset is made at (main.py's parcels) */
+const PARCEL_ZOOM = 14;
+const PARCEL_MINZOOM = 16;
 
 /**
  * Parcels of the land registry maps with their Address Base Registry ID (main.py's parcel tileset): thin lines, dashed
@@ -62,7 +62,7 @@ const parcelLayers = (flavor: "light" | "dark"): LayerSpecification[] => {
   const common = {
     source: "queria-parcel",
     "source-layer": "parcel",
-    minzoom: PARCEL_ZOOM,
+    minzoom: PARCEL_MINZOOM,
   } as const;
   const color = flavor === "light" ? "rgba(120, 100, 60, 0.45)" : "rgba(230, 210, 170, 0.4)";
   const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 16, 0.5, 19, 1.2];
@@ -245,7 +245,7 @@ const DATASET_LAYER_COLOR: Record<DatasetLayer, ExpressionSpecification> = {
 
 const datasetLayerOverlay = (
   name: DatasetLayer,
-  tilesets: ReadonlyMap<string, Tileset>,
+  tilesets: ReadonlyMap<string, StyleTileset>,
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const [tilesetName, layer, mark] = DATASET_LAYERS[name];
   const tileset = tilesets.get(tilesetName);
@@ -291,7 +291,7 @@ const datasetLayerOverlay = (
             },
           ];
   return {
-    sources: { [source]: vectorSource(tilesetName, tileset, zooms[0], zooms[1], attribution) },
+    sources: { [source]: vectorSource(tileset, zooms[0], zooms[1], attribution) },
     layers,
   };
 };
@@ -339,17 +339,21 @@ const ZONING_COLOR: ExpressionSpecification = [
 ];
 
 const vectorSource = (
-  name: string,
-  tileset: Tileset,
-  minzoom: number,
+  tileset: StyleTileset,
+  minzoom: number | undefined,
   maxzoom: number,
   attribution: string,
 ): SourceSpecification => ({
   type: "vector",
-  tiles: tiles(name, tileset),
-  minzoom,
-  maxzoom,
-  attribution,
+  tiles: [tileTemplate(tileset)],
+  ...(tileset.extent
+    ? {
+        minzoom: tileset.extent.minzoom,
+        maxzoom: tileset.extent.maxzoom,
+        bounds: tileset.extent.bounds,
+      }
+    : { ...(minzoom === undefined ? {} : { minzoom }), maxzoom }),
+  attribution: tileset.attribution ?? attribution,
 });
 
 /** Kinds of the basemap's own points of interest that the landmark layer draws from places instead */
@@ -471,7 +475,7 @@ const poiLayers = (id: string, groups: readonly PoiGroup[]): LayerSpecification[
 /** Sources and layers of the overlays. Throws if the tileset is missing */
 const overlay = (
   name: Overlay,
-  tilesets: ReadonlyMap<string, Tileset>,
+  tilesets: ReadonlyMap<string, StyleTileset>,
   poiGroups: readonly PoiGroup[],
 ): { sources: Record<string, SourceSpecification>; layers: LayerSpecification[] } => {
   const id = `queria-${name}`;
@@ -480,13 +484,13 @@ const overlay = (
   if (!tileset) throw new Error(`${name} is missing`);
   if (name === "poi") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 10, 16, POI) },
+      sources: { [id]: vectorSource(tileset, 10, 16, POI) },
       layers: poiLayers(id, poiGroups),
     };
   }
   if (name === "zoning") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 8, 14, ZONING) },
+      sources: { [id]: vectorSource(tileset, 8, 14, ZONING) },
       layers: [
         {
           id,
@@ -511,7 +515,7 @@ const overlay = (
   }
   if (name === "land_price") {
     return {
-      sources: { [id]: vectorSource(name, tileset, 8, 14, LAND_PRICE) },
+      sources: { [id]: vectorSource(tileset, 8, 14, LAND_PRICE) },
       layers: [
         {
           id,
@@ -548,7 +552,7 @@ const overlay = (
     };
   }
   return {
-    sources: { [id]: vectorSource(name, tileset, 9, 13, MESH) },
+    sources: { [id]: vectorSource(tileset, 9, 13, MESH) },
     layers: [
       {
         id,
@@ -661,7 +665,7 @@ const photoLayer: LayerSpecification = { id: "photo", type: "raster", source: "p
  */
 export const mapStyle = (
   theme: Theme,
-  tilesets: ReadonlyMap<string, Tileset>,
+  tilesets: ReadonlyMap<string, StyleTileset>,
   overlays: readonly Overlay[] = [],
   poiGroups: readonly PoiGroup[] = [],
 ): StyleSpecification => {
@@ -723,40 +727,23 @@ export const mapStyle = (
     // Index of extents [west, south, east, north] by prefecture/municipality code. Used to fit the map
     metadata: { "queria:bbox": `${ORIGIN}/v1/extents.json` },
     sources: {
-      protomaps: {
-        type: "vector",
-        tiles: tiles("basemap", basemap),
-        maxzoom: BASEMAP_MAXZOOM,
-        attribution: OSM,
-      },
+      protomaps: vectorSource(basemap, undefined, BASEMAP_MAXZOOM, OSM),
       ...(theme === "photo" ? { photo: photoSource } : {}),
-      ...(landmark ? { "queria-landmark": vectorSource("landmark", landmark, 12, 16, POI) } : {}),
+      ...(landmark ? { "queria-landmark": vectorSource(landmark, 12, 16, POI) } : {}),
       ...(building
         ? {
-            "queria-building": vectorSource(
-              "building",
-              building,
-              BUILDING_MINZOOM,
-              16,
-              `${OVERTURE}, ${OSM}`,
-            ),
+            "queria-building": vectorSource(building, BUILDING_MINZOOM, 16, `${OVERTURE}, ${OSM}`),
           }
         : {}),
       ...(parcel
         ? {
-            "queria-parcel": vectorSource("parcel", parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
+            "queria-parcel": vectorSource(parcel, PARCEL_ZOOM, PARCEL_ZOOM, REGISTRY),
           }
         : {}),
       ...Object.fromEntries(
         Object.entries(BOUNDARY_ZOOMS).map(([area, [minzoom, maxzoom]]) => [
           `queria-${area}`,
-          {
-            type: "vector",
-            tiles: tiles("boundaries", boundaries),
-            minzoom,
-            maxzoom,
-            attribution: BOUNDARIES,
-          },
+          vectorSource(boundaries, minzoom, maxzoom, BOUNDARIES),
         ]),
       ),
       ...Object.fromEntries(extra.flatMap((o) => Object.entries(o.sources))),

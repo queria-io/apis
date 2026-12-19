@@ -147,6 +147,14 @@ describe("/v1/codes/city/current", () => {
       body: JSON.stringify(body),
     });
 
+  it("rows の要素にある未定義のキーは 400", async () => {
+    const response = await post({ rows: [{ code: "05201", values: { n: 1 }, valuess: {} }] });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: { code: "invalid_request", message: "Unknown parameter: valuess" },
+    });
+  });
+
   it("rows が無ければ 400", async () => {
     expect((await post({ rows: [] })).status).toBe(400);
   });
