@@ -176,7 +176,7 @@ export const followMain = <T>(
   open: (v: Version) => T,
   rev: string = "refs/heads/main",
 ): Followed<T> => {
-  const ref = rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
+  const ref = refOf(store, rev);
   let last: { id: string; value: T } | undefined;
   return async (waitUntil) => {
     const version = await ref.current();
@@ -188,17 +188,40 @@ export const followMain = <T>(
   };
 };
 
-/** A version read once by its ID. Refreshing does nothing. A failed read is tried again on the next call */
+/**
+ * followMain for an API that reads data to answer (a table's rows, a file's footer). Only finished loads
+ * are kept and shared: on Workers a Promise started by one request never settles in another once the
+ * first request ends, so callers that come before the first load of a version finishes each load it
+ * themselves. A failed load is not kept and is tried again on the next call
+ */
+export const followMainAsync = <T>(
+  store: Store,
+  load: (v: Version) => Promise<T>,
+  rev: string = "refs/heads/main",
+): Followed<T> => {
+  const ref = refOf(store, rev);
+  let last: { id: string; value: T } | undefined;
+  return async (waitUntil) => {
+    const version = await ref.current();
+    waitUntil?.(ref.refresh().catch(console.error));
+    if (last?.id === version.record.id) return { version, value: last.value };
+    const value = await load(version);
+    last = { id: version.record.id, value };
+    return { version, value };
+  };
+};
+
+const refOf = (store: Store, rev: string): Pick<Ref, "current" | "refresh"> =>
+  rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
+
+/**
+ * A version read by its ID. Refreshing does nothing. As in openRef, only a finished read is kept:
+ * callers that come before it finishes each read the version, and a failed read is tried again
+ */
 const pinned = (store: Store, id: string): Pick<Ref, "current" | "refresh"> => {
-  let read: Promise<Version> | undefined;
+  let kept: Version | undefined;
   return {
-    current: () => {
-      read ??= openVersion(store, id).catch((e: unknown) => {
-        read = undefined;
-        throw e;
-      });
-      return read;
-    },
+    current: async () => (kept ??= await openVersion(store, id)),
     refresh: async () => {},
   };
 };
