@@ -115,6 +115,43 @@ export const cachedStore = (
   };
 };
 
+/** The colo's Cache API, or the part of it assetSource uses */
+export type RangeCache = Pick<Cache, "match" | "put">;
+
+/** How long a range of an asset stays in the colo: 30 days. Assets are named by the sha256 of their content */
+const ASSET_TTL = 2_592_000;
+
+/**
+ * Reads assets/<sha256> by range, as a PMTiles source. Assets never change, so every range read is kept
+ * in the colo's cache under `base` and other isolates do not read it again
+ */
+export const assetSource = (
+  store: Store,
+  sha256: string,
+  cache?: RangeCache,
+  base = "https://assets.invalid/",
+): {
+  getKey: () => string;
+  getBytes: (offset: number, length: number) => Promise<{ data: ArrayBuffer }>;
+} => ({
+  getKey: () => sha256,
+  getBytes: async (offset, length) => {
+    const url = `${base}assets/${sha256}/${offset}-${length}`;
+    const hit = await cache?.match(url).catch(() => undefined);
+    if (hit) return { data: await hit.arrayBuffer() };
+    const data = await store.range(`assets/${sha256}`, offset, length);
+    await cache
+      ?.put(
+        url,
+        new Response(data.slice(0), {
+          headers: { "Cache-Control": `public, max-age=${ASSET_TTL}` },
+        }),
+      )
+      .catch(() => {});
+    return { data };
+  },
+});
+
 /** The version name in answers: <name>-<date>-<first 8 of the id> */
 export const versionName = (name: string, v: Version): string =>
   `${name}-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;

@@ -1,7 +1,7 @@
 import type { Store } from "@queria-io/fdl";
 import { describe, expect, it } from "vitest";
 
-import { cachedStore, datasetStore, Unavailable } from "../src";
+import { assetSource, cachedStore, dataOriginOf, datasetStore, Unavailable } from "../src";
 
 const memoryCache = () => {
   const kept = new Map<string, Response>();
@@ -101,5 +101,60 @@ describe("datasetStore", () => {
     const { fetch } = recording(status);
     const store = datasetStore("queria/places", { fetch });
     await expect(store.range("data/a.parquet", 0, 8)).rejects.toBeInstanceOf(Unavailable);
+  });
+});
+
+describe("dataOriginOf", () => {
+  it("サービスバインディングで読むときは名乗らず、公開の URL を読むときだけトークンで名乗る", () => {
+    const gateway = { fetch: async () => new Response("ok") } as unknown as Fetcher;
+    const through = dataOriginOf({ DATA_GATEWAY: gateway, QUERIA_TOKEN: "qk_x" });
+    expect("headers" in through && through.headers).toBe(false);
+    expect("fetch" in through && through.fetch).toBeTypeOf("function");
+    expect(dataOriginOf({ QUERIA_TOKEN: "qk_x" })).toEqual({
+      headers: { Authorization: "Bearer qk_x" },
+    });
+    expect(dataOriginOf({})).toEqual({ headers: {} });
+  });
+
+  it("自分の R2 バケットがあれば、それだけを読む", () => {
+    const bucket = {} as R2Bucket;
+    const gateway = { fetch: async () => new Response("ok") } as unknown as Fetcher;
+    expect(dataOriginOf({ DATA: bucket, DATA_GATEWAY: gateway, QUERIA_TOKEN: "qk_x" })).toEqual({
+      bucket,
+    });
+  });
+});
+
+describe("assetSource", () => {
+  const bytes = new Uint8Array(Array.from({ length: 100 }, (_, i) => i)).buffer;
+  const rangeStore = () => {
+    const reads: string[] = [];
+    const store: Store = {
+      text: async () => null,
+      size: async () => bytes.byteLength,
+      range: async (key, offset, length) => {
+        reads.push(`${key}:${offset}+${length}`);
+        return bytes.slice(offset, offset + length);
+      },
+    };
+    return { store, reads };
+  };
+
+  it("アセットを sha256 の名前で範囲読みする", async () => {
+    const { store, reads } = rangeStore();
+    const { data } = await assetSource(store, "ab".repeat(32)).getBytes(10, 5);
+    expect([...new Uint8Array(data)]).toEqual([10, 11, 12, 13, 14]);
+    expect(reads).toEqual([`assets/${"ab".repeat(32)}:10+5`]);
+  });
+
+  it("一度読んだ範囲は base の下のキャッシュから返す", async () => {
+    const { store, reads } = rangeStore();
+    const cache = memoryCache();
+    const source = assetSource(store, "cd".repeat(32), cache, "https://maps.invalid/");
+    await source.getBytes(0, 4);
+    const { data } = await source.getBytes(0, 4);
+    expect([...new Uint8Array(data)]).toEqual([0, 1, 2, 3]);
+    expect(reads).toHaveLength(1);
+    expect([...cache.kept.keys()]).toEqual([`https://maps.invalid/assets/${"cd".repeat(32)}/0-4`]);
   });
 });
