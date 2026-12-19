@@ -220,6 +220,31 @@ describe("followMain", () => {
     expect((await follow()).value).toBe(V1);
   });
 
+  it("固定したバージョンも、読み終えたものだけを共有する", async () => {
+    const store = repo({ main: V2 });
+    const reads: string[] = [];
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const gated: Store = {
+      ...store,
+      text: async (key) => {
+        if (key === `versions/${V1}/version.json`) {
+          reads.push(key);
+          await gate;
+        }
+        return store.text(key);
+      },
+    };
+    const follow = followMain(gated, (v) => v.record.id, V1);
+    const first = follow();
+    const second = follow();
+    finish();
+    expect((await first).value).toBe(V1);
+    expect((await second).value).toBe(V1);
+    expect((await follow()).value).toBe(V1);
+    expect(reads).toHaveLength(2);
+  });
+
   it("固定したバージョンを読めなかったら、次の呼び出しで読み直す", async () => {
     const state = { main: V2, broken: true };
     const follow = followMain(repo(state), (v) => v.record.id, V1);
