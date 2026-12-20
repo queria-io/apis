@@ -159,7 +159,7 @@ main へのマージでは stg の `queria-geocoder-stg` (https://geocoder.stg.q
 読んだ refs・バージョンのファイル・Parquet の範囲は、拠点の Cache API に置く (`src/data/source.ts` の `cachedStore`。refs は 60 秒、
 ほかは 1 日)。冷えた isolate でも、拠点に置いたものは data.queria.io まで取りに行かない。Sync で main が進めば、デプロイなしで
 新しいバージョンを読む (`DATA_PIN` で固定していなければ)。production と main 以外のブランチのビルドは止めてある (確認用のビルドは
-設定の二重持ちが要るため)。PR では `.github/workflows/worker.yml` が試験・型・整形を見る。
+設定の二重持ちが要るため)。PR では `.github/workflows/geocoder-worker.yml` が試験・型・整形を見る。
 
 main へのマージでは本番に出ない。main に入ったのに本番に出ていない変更は、`.github/workflows/release-pr.yml` が
 main → production のリリース PR に並べる。この PR を「Create a merge commit」でマージすると本番に出る。

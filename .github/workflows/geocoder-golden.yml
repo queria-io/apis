@@ -1,4 +1,4 @@
-name: Golden
+name: Golden (geocoder)
 
 # ベンチマークの住所と正解の座標の一覧 (worker/bench/golden/truth-forward.csv) を作り直し、
 # 実行したブランチにコミットする。一覧は固定して使うので、作り方 (truth-forward.py) を変えたときか、
@@ -7,9 +7,9 @@ on:
   push:
     branches-ignore: [main]
     paths:
-      - "worker/bench/truth-forward.py"
-      - "worker/bench/exclude.csv"
-      - ".github/workflows/golden.yml"
+      - "apis/geocoder/worker/bench/truth-forward.py"
+      - "apis/geocoder/worker/bench/exclude.csv"
+      - ".github/workflows/geocoder-golden.yml"
   workflow_dispatch:
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
       contents: write
     defaults:
       run:
-        working-directory: worker
+        working-directory: apis/geocoder/worker
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
