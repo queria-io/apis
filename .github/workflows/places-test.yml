@@ -1,0 +1,20 @@
+name: Test (places)
+
+on:
+  pull_request:
+    paths:
+      - "apis/places/**"
+      - "!apis/places/worker/**"
+      - ".github/workflows/places-test.yml"
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apis/places
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest
