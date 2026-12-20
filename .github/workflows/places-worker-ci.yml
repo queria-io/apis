@@ -1,27 +1,36 @@
-name: Worker
+name: CI (places-worker)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "apis/places/worker/**"
+      - ".github/workflows/places-worker-ci.yml"
+      - "packages/**"
+      - "pnpm-lock.yaml"
   pull_request:
     paths:
-      - "worker/**"
-      - ".github/workflows/worker.yml"
+      - "apis/places/worker/**"
+      - ".github/workflows/places-worker-ci.yml"
+      - "packages/**"
+      - "pnpm-lock.yaml"
+
+permissions:
+  contents: read
 
 jobs:
   check:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: worker
+        working-directory: apis/places/worker
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: worker/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: worker/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm typecheck
