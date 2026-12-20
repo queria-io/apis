@@ -1,4 +1,4 @@
-name: Bench
+name: Bench (geocoder)
 
 # 正引きのベンチマーク: 地価公示・指定避難所・介護サービス事業所の住所を本番の API に送り、
 # 照合レベルと座標の誤差を表にする。表はジョブの Summary に、1 件ごとの結果は Artifact に残す。
@@ -8,9 +8,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "worker/**"
+      - "apis/geocoder/worker/**"
   workflow_run:
-    workflows: [Apply]
+    workflows: ["Apply (geocoder)"]
     types: [completed]
   workflow_dispatch:
 
@@ -29,23 +29,23 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: worker
+        working-directory: apis/geocoder/worker
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: worker/package.json
+          package_json_file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: worker/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: 前回の結果を取得する
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev=$(gh run list --workflow bench.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          prev=$(gh run list --workflow geocoder-bench.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -n "$prev" ]; then gh run download "$prev" --dir bench/prev || true; fi
       - name: 本番へのデプロイの完了を待つ
         if: github.event_name == 'push'
@@ -80,6 +80,6 @@ jobs:
         with:
           name: forward-${{ github.run_id }}
           path: |
-            worker/bench/golden/truth-forward.csv
-            worker/bench/forward.jsonl
+            apis/geocoder/worker/bench/golden/truth-forward.csv
+            apis/geocoder/worker/bench/forward.jsonl
           retention-days: 90

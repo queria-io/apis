@@ -1,4 +1,4 @@
-name: Accuracy
+name: Accuracy (geocoder)
 
 # 精度チェック: Worker とデータで住所の一覧 (地価公示・指定避難所・介護サービス事業所) を照合する。
 # main では、main の Worker と本番のデータで測った結果を Artifact (accuracy-main) に残す。
@@ -6,28 +6,28 @@ name: Accuracy
 # どちらも Worker をランナーの中で動かし (bench/local/)、本番の API には送らない。
 #
 # PR のデータは、PR でモデルを変えたときだけ全部のモデルを作り直し、変えていなければ本番のファイルを読む。
-# 作り直したテーブルはランナーの中に置くだけで、どこにも上げない。main のモデルの変更は Apply (sync.yml) が
+# 作り直したテーブルはランナーの中に置くだけで、どこにも上げない。main のモデルの変更は Apply (geocoder-sync.yml) が
 # 本番のデータに反映するので、main では作り直さず、Apply の後に測り直す
 on:
   pull_request:
     paths:
-      - "worker/**"
-      - "models/**"
-      - "macros/**"
-      - "tests/**"
-      - "dbt_project.yml"
-      - "scripts/local-version.py"
-      - "scripts/pin-upstream.sh"
-      - ".github/workflows/accuracy.yml"
+      - "apis/geocoder/worker/**"
+      - "apis/geocoder/models/**"
+      - "apis/geocoder/macros/**"
+      - "apis/geocoder/tests/**"
+      - "apis/geocoder/dbt_project.yml"
+      - "apis/geocoder/scripts/local-version.py"
+      - "apis/geocoder/scripts/pin-upstream.sh"
+      - ".github/workflows/geocoder-accuracy.yml"
   push:
     branches: [main]
     paths:
-      - "worker/**"
-      - "scripts/local-version.py"
-      - "scripts/pin-upstream.sh"
-      - ".github/workflows/accuracy.yml"
+      - "apis/geocoder/worker/**"
+      - "apis/geocoder/scripts/local-version.py"
+      - "apis/geocoder/scripts/pin-upstream.sh"
+      - ".github/workflows/geocoder-accuracy.yml"
   workflow_run:
-    workflows: [Apply]
+    workflows: ["Apply (geocoder)"]
     types: [completed]
   workflow_dispatch:
 
@@ -50,10 +50,10 @@ jobs:
       QUERIA_USER_AGENT: queria-build/accuracy
     defaults:
       run:
-        working-directory: worker
+        working-directory: apis/geocoder/worker
     steps:
       - name: ディスクを空ける
-        # parcel を作り直すと DuckDB の一時ファイルが 11GB を超える (sync.yml と同じ)
+        # parcel を作り直すと DuckDB の一時ファイルが 11GB を超える (geocoder-sync.yml と同じ)
         working-directory: .
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
       - uses: actions/checkout@v4
@@ -61,18 +61,18 @@ jobs:
           fetch-depth: 0
       # 共通のスクリプト (dataset-shared) を main で取得する
       - run: git clone --depth=1 https://github.com/queria-io/dataset-shared.git shared
-        working-directory: .
+        working-directory: apis/geocoder
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: worker/package.json
+          package_json_file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: worker/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: main で残した結果を取得する
         if: github.event_name == 'pull_request'
@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # main で最後に成功した実行の結果。住所の一覧がこの PR と同じときだけ基準に使う
-          run=$(gh run list --workflow accuracy.yml --branch main --status success --limit 20 --json databaseId,event \
+          run=$(gh run list --workflow geocoder-accuracy.yml --branch main --status success --limit 20 --json databaseId,event \
             --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty')
           if [ -n "$run" ] && gh run download "$run" --name accuracy-main --dir bench/base-run \
             && cmp -s bench/base-run/golden/truth-forward.csv bench/golden/truth-forward.csv; then
@@ -94,7 +94,7 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
       - name: 本番のデータを取り出し、PR でモデルを変えていれば作り直す
-        working-directory: .
+        working-directory: apis/geocoder
         env:
           PR: ${{ github.event_name == 'pull_request' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -117,14 +117,15 @@ jobs:
           eval "$pins"
           # 比較の基準は PR の分岐元のモデル (本番のデータは main から Apply が作る)。main では作り直さない
           if [ "$PR" = true ]; then
-            git worktree add -q ../base "$BASE_SHA"
-            rm -rf ../base/shared && ln -s "$PWD/shared" ../base/shared
-            (cd ../base && uv run --project "$GITHUB_WORKSPACE" dbt deps -q && uv run --project "$GITHUB_WORKSPACE" dbt parse -q)
+            base="$GITHUB_WORKSPACE/../base"
+            git worktree add -q "$base" "$BASE_SHA"
+            rm -rf "$base/apis/geocoder/shared" && ln -s "$PWD/shared" "$base/apis/geocoder/shared"
+            (cd "$base/apis/geocoder" && uv run --project "$GITHUB_WORKSPACE/apis/geocoder" dbt deps -q && uv run --project "$GITHUB_WORKSPACE/apis/geocoder" dbt parse -q)
             uv run dbt deps -q
             # モデルを変えた PR では、Sync と同じく全部のモデルを作り直す。変えたモデルとその下流だけを作ると、
             # 上流のテーブルを data.queria.io から読む。市区町村ごとに分けるテーブルは 1 スレッドで作るので、
             # 遠くから読むと遅く (rsdtdsp は Sync の 29 秒が 817 秒)、parcel と rsdtdsp が DuckDB のエラーで落ちた
-            if [ -n "$(uv run dbt -q ls -s state:modified --state ../base/target --resource-type model)" ]; then
+            if [ -n "$(uv run dbt -q ls -s state:modified --state "$base/apis/geocoder/target" --resource-type model)" ]; then
               uv run dbt run
               uv run dbt test --select index_area_numbered_municipality parcel_oaza_key_variants
             fi
@@ -147,14 +148,14 @@ jobs:
         with:
           name: accuracy-main
           path: |
-            worker/bench/golden/truth-forward.csv
-            worker/bench/head.jsonl
+            apis/geocoder/worker/bench/golden/truth-forward.csv
+            apis/geocoder/worker/bench/head.jsonl
           retention-days: 90
       - if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: accuracy-${{ github.event.pull_request.number }}-${{ github.run_id }}
           path: |
-            worker/bench/*.jsonl
-            worker/bench/worker.log
+            apis/geocoder/worker/bench/*.jsonl
+            apis/geocoder/worker/bench/worker.log
           retention-days: 30

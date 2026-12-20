@@ -44,7 +44,7 @@ jobs:
           fi
 
           body=$(cat <<BODY
-          main に入って、まだ本番に出ていない変更。この PR をマージすると、Workers Builds が production ブランチから本番 (geocoder.queria.io) へ出す。
+          main に入って、まだ本番に出ていない変更。この PR をマージすると、Workers Builds が production ブランチから本番 (各 API の本番) へ出す。
 
           ## 含まれる変更
 
