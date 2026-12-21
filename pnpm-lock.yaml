@@ -74,19 +74,25 @@ importers:
       hyparquet:
         specifier: ^1.32.0
         version: 1.35.1
+      static-db-builder:
+        specifier: file:./vendor/static-db-builder
+        version: file:apis/company-resolver/worker/vendor/static-db-builder(@duckdb/node-api@2.0.0-r.1)
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: ^2.0.3
-        version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)
+        version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)
       '@cloudflare/vitest-plugin':
         specifier: ^1.0.0
-        version: 1.11.3(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 1.11.3(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)))
       '@cloudflare/workers-types':
         specifier: ^5.20261014.1
         version: 5.20261210.1
       '@duckdb/node-api':
         specifier: 2.0.0-r.1
         version: 2.0.0-r.1
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
       cf:
         specifier: 1.1.0
         version: 1.1.0(@types/node@26.6.12)
@@ -107,7 +113,7 @@ importers:
         version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
       vitest:
         specifier: ^4.1.0
-        version: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+        version: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))
 
   apis/deflator/worker:
     dependencies:
@@ -1949,6 +1955,24 @@ packages:
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
 
+  static-db-builder@file:apis/company-resolver/worker/vendor/static-db-builder:
+    resolution: {directory: apis/company-resolver/worker/vendor/static-db-builder, type: directory}
+    hasBin: true
+    peerDependencies:
+      '@duckdb/node-api': 2.0.0-r.1
+      esbuild: ^0.27.2
+      pagefind: ^1.6.0
+      playwright-core: ^1.57.0
+    peerDependenciesMeta:
+      '@duckdb/node-api':
+        optional: true
+      esbuild:
+        optional: true
+      pagefind:
+        optional: true
+      playwright-core:
+        optional: true
+
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
@@ -2214,12 +2238,42 @@ snapshots:
       - utf-8-validate
       - workerd
 
+  '@cloudflare/vite-plugin@2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)':
+    dependencies:
+      '@cloudflare/build-output-utils': 1.0.2
+      '@cloudflare/config': 1.1.1
+      '@cloudflare/runtime-types': 1.0.3(@types/node@26.6.12)
+      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261208.1)
+      miniflare: 5.20261208.1(@types/node@26.6.12)
+      unenv: 2.0.0-rc.24
+      vite: 8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - '@types/node'
+      - bufferutil
+      - kerberos
+      - utf-8-validate
+      - workerd
+
   '@cloudflare/vitest-plugin@1.11.3(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)))':
     dependencies:
       cjs-module-lexer: 1.2.3
       esbuild: 0.28.2
       miniflare: 5.20261208.1(@types/node@26.6.12)
       vitest: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+      zod: 4.6.6
+    transitivePeerDependencies:
+      - '@types/node'
+      - bufferutil
+      - kerberos
+      - utf-8-validate
+
+  '@cloudflare/vitest-plugin@1.11.3(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)))':
+    dependencies:
+      cjs-module-lexer: 1.2.3
+      esbuild: 0.28.2
+      miniflare: 5.20261208.1(@types/node@26.6.12)
+      vitest: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))
       zod: 4.6.6
     transitivePeerDependencies:
       - '@types/node'
@@ -2815,7 +2869,6 @@ snapshots:
   '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
-    optional: true
 
   '@types/ws@8.5.10':
     dependencies:
@@ -2851,6 +2904,14 @@ snapshots:
       magic-string: 0.30.21
     optionalDependencies:
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
+
+  '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))':
+    dependencies:
+      '@vitest/spy': 4.1.12
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -3316,6 +3377,13 @@ snapshots:
 
   stackback@0.0.2: {}
 
+  static-db-builder@file:apis/company-resolver/worker/vendor/static-db-builder(@duckdb/node-api@2.0.0-r.1):
+    dependencies:
+      fzstd: 0.1.1
+      hyparquet: 1.35.1
+    optionalDependencies:
+      '@duckdb/node-api': 2.0.0-r.1
+
   std-env@4.3.0: {}
 
   supports-color@10.2.2: {}
@@ -3353,8 +3421,7 @@ snapshots:
 
   undici-types@6.21.0: {}
 
-  undici-types@8.9.0:
-    optional: true
+  undici-types@8.9.0: {}
 
   undici@8.13.1: {}
 
@@ -3389,6 +3456,20 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.12
       esbuild: 0.28.2
+      fsevents: 2.3.3
+      napi-windows-process-start-time: 0.1.0
+      tsx: 4.23.16
+      yaml: 2.9.1
+
+  vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rolldown: 1.4.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
       tsx: 4.23.16
@@ -3442,6 +3523,33 @@ snapshots:
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@types/node': 26.6.12
+    transitivePeerDependencies:
+      - msw
+
+  vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)):
+    dependencies:
+      '@vitest/expect': 4.1.12
+      '@vitest/mocker': 4.1.12(vite@8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1))
+      '@vitest/pretty-format': 4.1.12
+      '@vitest/runner': 4.1.12
+      '@vitest/snapshot': 4.1.12
+      '@vitest/spy': 4.1.12
+      '@vitest/utils': 4.1.12
+      es-module-lexer: 2.3.2
+      expect-type: 1.4.0
+      magic-string: 0.30.21
+      obug: 2.2.1
+      pathe: 2.0.3
+      picomatch: 4.0.7
+      std-env: 4.3.0
+      tinybench: 2.9.0
+      tinyexec: 1.5.1
+      tinyglobby: 0.2.17
+      tinyrainbow: 3.2.1
+      vite: 8.4.2(@types/node@26.6.12)(tsx@4.23.16)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 26.6.12
