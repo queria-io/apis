@@ -2,6 +2,7 @@
   "name": "static-db-builder",
   "version": "0.5.0-alpha.0",
   "private": true,
+  "license": "FSL-1.1-MIT",
   "description": "Build and verify partitioned Parquet lookup indexes",
   "bin": {
     "sdb": "dist/cli.js"
