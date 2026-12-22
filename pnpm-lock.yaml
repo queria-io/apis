@@ -186,64 +186,6 @@ importers:
         specifier: ^4.151.0
         version: 4.173.1(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)))
 
-  apis/geocoder/worker:
-    dependencies:
-      '@hono/zod-openapi':
-        specifier: ^1.6.3
-        version: 1.6.4(hono@4.13.26)(zod@4.6.7)
-      '@mapbox/vector-tile':
-        specifier: ^3.0.0
-        version: 3.0.0
-      '@queria-io/api-kit':
-        specifier: workspace:*
-        version: link:../../../packages/api-kit
-      '@queria-io/fdl':
-        specifier: ^0.22.1
-        version: 0.22.1
-      hono:
-        specifier: ^4.13.14
-        version: 4.13.26
-      pbf:
-        specifier: ^5.1.2
-        version: 5.2.1
-      pmtiles:
-        specifier: ^4.5.0
-        version: 4.5.0
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@cloudflare/vite-plugin':
-        specifier: ^2.0.3
-        version: 2.0.3(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))(workerd@1.20261208.1)
-      '@cloudflare/vitest-plugin':
-        specifier: ^1.0.0
-        version: 1.11.3(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)))
-      '@cloudflare/workers-types':
-        specifier: ^5.20261014.1
-        version: 5.20261210.1
-      cf:
-        specifier: 1.1.0
-        version: 1.1.0(@types/node@26.6.12)
-      oxfmt:
-        specifier: ^0.73.0
-        version: 0.73.0
-      oxlint:
-        specifier: ^1.76.0
-        version: 1.97.0
-      tsx:
-        specifier: ^4.23.15
-        version: 4.23.16
-      typescript:
-        specifier: ^5.7.4
-        version: 5.9.3
-      vite:
-        specifier: ^8.3.5
-        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
-      vitest:
-        specifier: ^4.1.0
-        version: 4.1.12(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
-
   apis/maps/worker:
     dependencies:
       '@cloudflare/puppeteer':
