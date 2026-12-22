@@ -1,7 +1,15 @@
 import type { Store } from "@queria-io/fdl";
 import { describe, expect, it } from "vitest";
 
-import { cachedStore, datasetStore, Unavailable } from "../src";
+import {
+  assetSource,
+  cachedStore,
+  dataOriginOf,
+  datasetStore,
+  followMain,
+  followMainAsync,
+  Unavailable,
+} from "../src";
 
 const memoryCache = () => {
   const kept = new Map<string, Response>();
@@ -101,5 +109,210 @@ describe("datasetStore", () => {
     const { fetch } = recording(status);
     const store = datasetStore("queria/places", { fetch });
     await expect(store.range("data/a.parquet", 0, 8)).rejects.toBeInstanceOf(Unavailable);
+  });
+});
+
+describe("dataOriginOf", () => {
+  it("サービスバインディングで読むときは名乗らず、公開の URL を読むときだけトークンで名乗る", () => {
+    const gateway = { fetch: async () => new Response("ok") } as unknown as Fetcher;
+    const through = dataOriginOf({ DATA_GATEWAY: gateway, QUERIA_TOKEN: "qk_x" });
+    expect("headers" in through && through.headers).toBe(false);
+    expect("fetch" in through && through.fetch).toBeTypeOf("function");
+    expect(dataOriginOf({ QUERIA_TOKEN: "qk_x" })).toEqual({
+      headers: { Authorization: "Bearer qk_x" },
+    });
+    expect(dataOriginOf({})).toEqual({ headers: {} });
+  });
+
+  it("自分の R2 バケットがあれば、それだけを読む", () => {
+    const bucket = {} as R2Bucket;
+    const gateway = { fetch: async () => new Response("ok") } as unknown as Fetcher;
+    expect(dataOriginOf({ DATA: bucket, DATA_GATEWAY: gateway, QUERIA_TOKEN: "qk_x" })).toEqual({
+      bucket,
+    });
+  });
+});
+
+describe("assetSource", () => {
+  const bytes = new Uint8Array(Array.from({ length: 100 }, (_, i) => i)).buffer;
+  const rangeStore = () => {
+    const reads: string[] = [];
+    const store: Store = {
+      text: async () => null,
+      size: async () => bytes.byteLength,
+      range: async (key, offset, length) => {
+        reads.push(`${key}:${offset}+${length}`);
+        return bytes.slice(offset, offset + length);
+      },
+    };
+    return { store, reads };
+  };
+
+  it("アセットを sha256 の名前で範囲読みする", async () => {
+    const { store, reads } = rangeStore();
+    const { data } = await assetSource(store, "ab".repeat(32)).getBytes(10, 5);
+    expect([...new Uint8Array(data)]).toEqual([10, 11, 12, 13, 14]);
+    expect(reads).toEqual([`assets/${"ab".repeat(32)}:10+5`]);
+  });
+
+  it("一度読んだ範囲は base の下のキャッシュから返す", async () => {
+    const { store, reads } = rangeStore();
+    const cache = memoryCache();
+    const source = assetSource(store, "cd".repeat(32), cache, "https://maps.invalid/");
+    await source.getBytes(0, 4);
+    const { data } = await source.getBytes(0, 4);
+    expect([...new Uint8Array(data)]).toEqual([0, 1, 2, 3]);
+    expect(reads).toHaveLength(1);
+    expect([...cache.kept.keys()]).toEqual([`https://maps.invalid/assets/${"cd".repeat(32)}/0-4`]);
+  });
+});
+
+describe("followMain", () => {
+  const V1 = "01a22e95-0000-7000-8000-000000000001";
+  const V2 = "01a22e95-0000-7000-8000-000000000002";
+  /** refs/heads/main が state.main を指し、V1 と V2 のバージョンがある置き場 */
+  const repo = (state: { main: string; broken?: boolean }) => {
+    const version = (id: string, day: string) => ({
+      [`versions/${id}/version.json`]: JSON.stringify({ fdl: "0.1", id, created_at: day }),
+      [`versions/${id}/tables.json`]: JSON.stringify({ tables: {} }),
+    });
+    const objects: Record<string, string> = {
+      "fdl.json": JSON.stringify({ fdl: "0.1", id: "test" }),
+      ...version(V1, "2026-11-30T00:00:00Z"),
+      ...version(V2, "2026-12-01T00:00:00Z"),
+    };
+    const store: Store = {
+      text: async (key) => {
+        if (state.broken) throw new Error("down");
+        return key === "refs/heads/main" ? state.main : (objects[key] ?? null);
+      },
+      size: async () => null,
+      range: async () => new ArrayBuffer(0),
+    };
+    return store;
+  };
+  const background = () => {
+    const pending: Promise<unknown>[] = [];
+    return {
+      waitUntil: (p: Promise<unknown>) => void pending.push(p),
+      settle: () => Promise.all(pending.splice(0)),
+    };
+  };
+
+  it("覚えたバージョンで答え、main が進めば読み直しの後から新しいバージョンを開く", async () => {
+    const state = { main: V1 };
+    const opened: string[] = [];
+    const follow = followMain(repo(state), (v) => opened.push(v.record.id));
+    const bg = background();
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V1);
+    await bg.settle();
+    state.main = V2;
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V1);
+    await bg.settle();
+    expect((await follow(bg.waitUntil)).version.record.id).toBe(V2);
+    expect(opened).toEqual([V1, V2]);
+  });
+
+  it("バージョン ID を渡すと、main が進んでもそのバージョンを読む", async () => {
+    const state = { main: V2 };
+    const follow = followMain(repo(state), (v) => v.record.id, V1);
+    expect((await follow()).value).toBe(V1);
+    expect((await follow()).value).toBe(V1);
+  });
+
+  it("固定したバージョンも、読み終えたものだけを共有する", async () => {
+    const store = repo({ main: V2 });
+    const reads: string[] = [];
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const gated: Store = {
+      ...store,
+      text: async (key) => {
+        if (key === `versions/${V1}/version.json`) {
+          reads.push(key);
+          await gate;
+        }
+        return store.text(key);
+      },
+    };
+    const follow = followMain(gated, (v) => v.record.id, V1);
+    const first = follow();
+    const second = follow();
+    finish();
+    expect((await first).value).toBe(V1);
+    expect((await second).value).toBe(V1);
+    expect((await follow()).value).toBe(V1);
+    expect(reads).toHaveLength(2);
+  });
+
+  it("固定したバージョンを読めなかったら、次の呼び出しで読み直す", async () => {
+    const state = { main: V2, broken: true };
+    const follow = followMain(repo(state), (v) => v.record.id, V1);
+    await expect(follow()).rejects.toThrow();
+    state.broken = false;
+    expect((await follow()).value).toBe(V1);
+  });
+});
+
+describe("followMainAsync", () => {
+  const V1 = "01a22e95-0000-7000-8000-000000000001";
+  const V2 = "01a22e95-0000-7000-8000-000000000002";
+  const repo = (state: { main: string }): Store => {
+    const version = (id: string, day: string) => ({
+      [`versions/${id}/version.json`]: JSON.stringify({ fdl: "0.1", id, created_at: day }),
+      [`versions/${id}/tables.json`]: JSON.stringify({ tables: {} }),
+    });
+    const objects: Record<string, string> = {
+      "fdl.json": JSON.stringify({ fdl: "0.1", id: "test" }),
+      ...version(V1, "2026-11-30T00:00:00Z"),
+      ...version(V2, "2026-12-01T00:00:00Z"),
+    };
+    return {
+      text: async (key) => (key === "refs/heads/main" ? state.main : (objects[key] ?? null)),
+      size: async () => null,
+      range: async () => new ArrayBuffer(0),
+    };
+  };
+
+  it("読み終えたものだけを共有する。最初の読みが終わる前の呼び出しは、それぞれ読む", async () => {
+    const loads: string[] = [];
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const follow = followMainAsync(repo({ main: V1 }), async (v) => {
+      loads.push(v.record.id);
+      await gate;
+      return v.record.id;
+    });
+    const first = follow();
+    const second = follow();
+    finish();
+    expect((await first).value).toBe(V1);
+    expect((await second).value).toBe(V1);
+    expect((await follow()).value).toBe(V1);
+    expect(loads).toEqual([V1, V1]);
+  });
+
+  it("読みに失敗したら覚えず、次の呼び出しで読み直す", async () => {
+    let fail = true;
+    const follow = followMainAsync(repo({ main: V1 }), async (v) => {
+      if (fail) throw new Error("down");
+      return v.record.id;
+    });
+    await expect(follow()).rejects.toThrow("down");
+    fail = false;
+    expect((await follow()).value).toBe(V1);
+  });
+
+  it("main が進めば、読み直しの後から新しいバージョンを読む", async () => {
+    const state = { main: V1 };
+    const pending: Promise<unknown>[] = [];
+    const waitUntil = (p: Promise<unknown>) => void pending.push(p);
+    const follow = followMainAsync(repo(state), async (v) => v.record.id);
+    expect((await follow(waitUntil)).value).toBe(V1);
+    await Promise.all(pending.splice(0));
+    state.main = V2;
+    expect((await follow(waitUntil)).value).toBe(V1);
+    await Promise.all(pending.splice(0));
+    expect((await follow(waitUntil)).value).toBe(V2);
   });
 });

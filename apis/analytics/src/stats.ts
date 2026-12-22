@@ -8,7 +8,6 @@ import {
   type DataFile,
   openParquet,
   readWhere,
-  openRef,
   readRows as readParquetRows,
   type RowRange,
   rowRangesFor,
@@ -18,7 +17,13 @@ import {
 } from "@queria-io/fdl";
 import type { MeshShare, MultiPolygon } from "@queria-io/routes";
 
-import { Unavailable, versionName, type DataOptions, datasetStore } from "./source";
+import {
+  type DataOrigin,
+  datasetStore,
+  followMain,
+  Unavailable,
+  versionName,
+} from "@queria-io/api-kit";
 
 export const MESH_TABLE = "profile.indicators_by_mesh_250m";
 export const FACILITY_TABLE = "profile.facilities";
@@ -337,12 +342,9 @@ export const readRows = async <T extends { mesh_code: string }>(
 };
 
 /** Queria のデータセットの refs/heads/main が指すバージョンの profile.indicators_by_mesh_250m と profile.facilities を読む */
-export const fromMeshDataset = (dataset: string, options: DataOptions = {}): LoadMeshes => {
-  const store = datasetStore(dataset, options);
-  const main = openRef(store, "refs/heads/main");
-  return async (waitUntil) => {
-    const v: Version = await main.current();
-    waitUntil?.(main.refresh().catch(console.error));
+export const fromMeshDataset = (dataset: string, origin: DataOrigin = {}): LoadMeshes => {
+  const store = datasetStore(dataset, origin);
+  const follow = followMain(store, (v: Version): MeshTable => {
     const meshFiles = tableFiles(v, MESH_TABLE);
     if (!meshFiles) throw new Unavailable(`${MESH_TABLE} is missing`);
     // 施設の点の表は facilities を求められたときだけ読む。無いバージョンでも census と meshes は返す
@@ -350,7 +352,7 @@ export const fromMeshDataset = (dataset: string, options: DataOptions = {}): Loa
     const meshColumns = ["mesh_code", ...CENSUS_COLUMNS, ...FACILITY_COLUMNS];
     const pointColumns = ["mesh_code", "longitude", "latitude", "category"];
     return {
-      version: versionName(v, dataset.split("/").at(-1)!),
+      version: versionName(dataset.split("/").at(-1)!, v),
       rows: async (codes, withPercentile = false) =>
         codes.length
           ? readRows<MeshRow>(
@@ -383,5 +385,6 @@ export const fromMeshDataset = (dataset: string, options: DataOptions = {}): Loa
         return rows.flat().map((r) => r.mesh_code);
       },
     };
-  };
+  });
+  return async (waitUntil) => (await follow(waitUntil)).value;
 };

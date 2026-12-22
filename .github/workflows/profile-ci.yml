@@ -1,16 +1,29 @@
-name: CI
+name: CI (profile)
 
 on:
-  pull_request:
   push:
     branches: [main]
+    paths:
+      - "apis/profile/**"
+      - ".github/workflows/profile-ci.yml"
+      - "packages/**"
+      - "pnpm-lock.yaml"
+  pull_request:
+    paths:
+      - "apis/profile/**"
+      - ".github/workflows/profile-ci.yml"
+      - "packages/**"
+      - "pnpm-lock.yaml"
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apis/profile
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

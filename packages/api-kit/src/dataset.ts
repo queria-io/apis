@@ -115,9 +115,51 @@ export const cachedStore = (
   };
 };
 
+/** The colo's Cache API, or the part of it assetSource uses */
+export type RangeCache = Pick<Cache, "match" | "put">;
+
+/** How long a range of an asset stays in the colo: 30 days. Assets are named by the sha256 of their content */
+const ASSET_TTL = 2_592_000;
+
+/**
+ * Reads assets/<sha256> by range, as a PMTiles source. Assets never change, so every range read is kept
+ * in the colo's cache under `base` and other isolates do not read it again
+ */
+export const assetSource = (
+  store: Store,
+  sha256: string,
+  cache?: RangeCache,
+  base = "https://assets.invalid/",
+): {
+  getKey: () => string;
+  getBytes: (offset: number, length: number) => Promise<{ data: ArrayBuffer }>;
+} => ({
+  getKey: () => sha256,
+  getBytes: async (offset, length) => {
+    const url = `${base}assets/${sha256}/${offset}-${length}`;
+    const hit = await cache?.match(url).catch(() => undefined);
+    if (hit) return { data: await hit.arrayBuffer() };
+    const data = await store.range(`assets/${sha256}`, offset, length);
+    await cache
+      ?.put(
+        url,
+        new Response(data.slice(0), {
+          headers: { "Cache-Control": `public, max-age=${ASSET_TTL}` },
+        }),
+      )
+      .catch(() => {});
+    return { data };
+  },
+});
+
 /** The version name in answers: <name>-<date>-<first 8 of the id> */
 export const versionName = (name: string, v: Version): string =>
   `${name}-${v.record.created_at.slice(0, 10).replaceAll("-", "")}-${v.record.id.slice(0, 8)}`;
+
+/** What followMain returns: answers with the version it knows and what `open` made from it */
+export type Followed<T> = (
+  waitUntil?: (p: Promise<unknown>) => void,
+) => Promise<{ version: Version; value: T }>;
 
 /**
  * Follows a ref of the dataset, refs/heads/main unless `rev` says otherwise. Answers with the version it
@@ -133,12 +175,10 @@ export const followMain = <T>(
   store: Store,
   open: (v: Version) => T,
   rev: string = "refs/heads/main",
-) => {
-  const ref = rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
+): Followed<T> => {
+  const ref = refOf(store, rev);
   let last: { id: string; value: T } | undefined;
-  return async (
-    waitUntil?: (p: Promise<unknown>) => void,
-  ): Promise<{ version: Version; value: T }> => {
+  return async (waitUntil) => {
     const version = await ref.current();
     waitUntil?.(ref.refresh().catch(console.error));
     const kept =
@@ -148,17 +188,40 @@ export const followMain = <T>(
   };
 };
 
-/** A version read once by its ID. Refreshing does nothing. A failed read is tried again on the next call */
+/**
+ * followMain for an API that reads data to answer (a table's rows, a file's footer). Only finished loads
+ * are kept and shared: on Workers a Promise started by one request never settles in another once the
+ * first request ends, so callers that come before the first load of a version finishes each load it
+ * themselves. A failed load is not kept and is tried again on the next call
+ */
+export const followMainAsync = <T>(
+  store: Store,
+  load: (v: Version) => Promise<T>,
+  rev: string = "refs/heads/main",
+): Followed<T> => {
+  const ref = refOf(store, rev);
+  let last: { id: string; value: T } | undefined;
+  return async (waitUntil) => {
+    const version = await ref.current();
+    waitUntil?.(ref.refresh().catch(console.error));
+    if (last?.id === version.record.id) return { version, value: last.value };
+    const value = await load(version);
+    last = { id: version.record.id, value };
+    return { version, value };
+  };
+};
+
+const refOf = (store: Store, rev: string): Pick<Ref, "current" | "refresh"> =>
+  rev.startsWith("refs/") ? openRef(store, rev) : pinned(store, rev);
+
+/**
+ * A version read by its ID. Refreshing does nothing. As in openRef, only a finished read is kept:
+ * callers that come before it finishes each read the version, and a failed read is tried again
+ */
 const pinned = (store: Store, id: string): Pick<Ref, "current" | "refresh"> => {
-  let read: Promise<Version> | undefined;
+  let kept: Version | undefined;
   return {
-    current: () => {
-      read ??= openVersion(store, id).catch((e: unknown) => {
-        read = undefined;
-        throw e;
-      });
-      return read;
-    },
+    current: async () => (kept ??= await openVersion(store, id)),
     refresh: async () => {},
   };
 };

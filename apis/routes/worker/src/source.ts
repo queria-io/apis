@@ -2,23 +2,17 @@
 // tilesets.tilesets (アーカイブごとに name とアセットの sha256) を読み、PMTiles をアセットから HTTP の Range で読む。
 // 経路タイルを作り直して main が進めば、デプロイなしで読む先が切り替わる
 import {
+  assetSource,
   cachedStore,
   type DataOrigin,
   datasetStore,
+  followMainAsync,
+  type RangeCache,
   Unavailable,
   versionName,
 } from "@queria-io/api-kit";
-import {
-  openParquet,
-  openRef,
-  readRows,
-  type Ref,
-  type Store,
-  tableFiles,
-  type Version,
-} from "@queria-io/fdl";
+import { openParquet, readRows, type Store, tableFiles, type Version } from "@queria-io/fdl";
 import { type Network, type NetworkOptions, pmtilesNetwork } from "@queria-io/routes";
-import type { Source } from "pmtiles";
 
 export const TILES_TABLE = "tilesets.tilesets";
 
@@ -46,28 +40,6 @@ const archives = async (store: Store, v: Version): Promise<Map<string, string>> 
 };
 
 /**
- * アセットの PMTiles を Range で読む Source。アセットは中身の sha256 を名前にしていて変わらないので、
- * 読んだ範囲を拠点のキャッシュ (cache) に置き、別のリクエストでも読み直さない
- */
-export type RangeCache = Pick<Cache, "match" | "put">;
-
-export const assetSource = (store: Store, sha256: string, cache?: RangeCache): Source => ({
-  getKey: () => sha256,
-  getBytes: async (offset, length) => {
-    const url = `https://routes.invalid/assets/${sha256}/${offset}-${length}`;
-    const hit = await cache?.match(url).catch(() => undefined);
-    if (hit) return { data: await hit.arrayBuffer() };
-    const data = await store.range(`assets/${sha256}`, offset, length);
-    const put = cache?.put(
-      url,
-      new Response(data.slice(0), { headers: { "Cache-Control": "public, max-age=2592000" } }),
-    );
-    await put?.catch(() => {});
-    return { data };
-  },
-});
-
-/**
  * データセット (handle/name) の main を開き、移動手段の道路網を返す関数を作る。開いたバージョンと
  * アーカイブの一覧は覚えておき、waitUntil で refs を読み直す
  */
@@ -81,13 +53,10 @@ export const fromDataset = (
   const store = cache
     ? cachedStore(remote, cache, `https://routes.invalid/object/${encodeURI(dataset)}/`)
     : remote;
-  const main: Ref = openRef(store, "refs/heads/main");
-  let last: { id: string; loaded: Promise<Loaded> } | undefined;
-  return async (waitUntil) => {
-    const v = await main.current();
-    waitUntil?.(main.refresh().catch(console.error));
-    if (last?.id === v.record.id) return last.loaded;
-    const loaded = archives(store, v).then((byName) => ({
+  // tilesets.tilesets を読み終えたものだけを、同じ isolate のほかのリクエストと共有する
+  const follow = followMainAsync(store, async (v): Promise<Loaded> => {
+    const byName = await archives(store, v);
+    return {
       version: versionName("routes", v),
       network: (mode: string, networkOptions?: NetworkOptions) =>
         pmtilesNetwork(
@@ -95,18 +64,12 @@ export const fromDataset = (
             const sha = byName.get(name);
             if (!sha) throw new Unavailable(`no archive ${name}`);
             // アセットの範囲は assetSource だけが拠点に置く (store を通すと 2 か所に置く)
-            return assetSource(remote, sha, cache);
+            return assetSource(remote, sha, cache, "https://routes.invalid/");
           },
           mode,
           networkOptions,
         ),
-    }));
-    last = { id: v.record.id, loaded };
-    // 同じ isolate のほかのリクエストもこの Promise を待つので、このリクエストが打ち切られても読み終える
-    const settled = loaded.catch(() => {
-      if (last?.loaded === loaded) last = undefined;
-    });
-    waitUntil?.(settled);
-    return loaded;
-  };
+    };
+  });
+  return async (waitUntil) => (await follow(waitUntil)).value;
 };
