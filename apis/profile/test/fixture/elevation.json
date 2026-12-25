@@ -1,6 +1,0 @@
-{
-  "version": "fixture",
-  "tables": {
-    "main.tiles": ["elevation/tiles.parquet"]
-  }
-}
