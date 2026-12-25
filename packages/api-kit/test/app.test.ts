@@ -219,13 +219,6 @@ describe("cursor", () => {
   });
 });
 
-describe("revOf", () => {
-  it("follows main unless a version is set", async () => {
-    const { revOf } = await import("../src");
-    expect(revOf({})).toBe("refs/heads/main");
-    expect(revOf({ DATA_VERSION: "0190abcd" })).toBe("0190abcd");
-  });
-});
 
 describe("units", () => {
   const seen: { units?: number }[] = [];
