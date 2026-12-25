@@ -11,7 +11,7 @@ Shared parts of the API Workers in this repository. It is not published to npm: 
 
 ## Counting batch calls
 
-A batch call counts as many units as the rows it carries. List the batch paths in `units`, each with a function that returns the number of rows from the JSON body and the query. `rows(list, max)` is the length of `list` when it has 1 to `max` rows. A call the handler refuses (no rows, too many rows, a body that is not JSON) counts as 1.
+A batch call counts as many units as the rows it carries. List the batch paths in `units`, each with a function that returns the number of rows from the JSON body and the query. `rows(list, max)` is the length of `list` when it has 1 to `max` rows. A call the handler refuses (no rows, too many rows, a body that is not JSON) counts as 1. A body larger than 1 MiB is refused with `payload_too_large`.
 
 ```ts
 import { apiApp, rows } from "@queria-io/api-kit";
